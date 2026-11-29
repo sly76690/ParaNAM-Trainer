@@ -1,5 +1,17 @@
 # ParaNAM Trainer SLY — état du développement
 
+## Paquet macOS SLY généré — 2026-11-29
+
+- PKG Apple Silicon arm64 construit depuis le commit cc6c3d23, avec tous les
+  correctifs de workflow. Application distincte : /Applications/ParaNAM Trainer SLY.app.
+- Bundle gelé contrôlé avec --bundle-check : imports, ressources Qt, correctifs
+  PNAM/Train/progression et DSP identité synthétique ; aucune fenêtre ni accès audio.
+- Contrôle codesign ad hoc strict, contenu PKG et SHA-256 réussis ; aucune installation.
+- 409439895 octets (390 Mio) ; macOS minimum 26.0.0 dérivé des binaires embarqués.
+- Paquet local non signé Developer ID et non notarié. Aucun entraînement lancé.
+- Outils PyInstaller 6.22.3 et dépendances de build ajoutés à pnam-sly existant,
+  sans nouvel environnement ni changement de PyTorch. Voir PACKAGING_SLY.md.
+
 ## Dernier correctif : workflow Virtual Reamp — 2026-11-29
 
 - Répertoire de projets par défaut : ~/Downloads/PNAM ; mémoire dédiée persistante.

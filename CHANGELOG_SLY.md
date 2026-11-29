@@ -9,6 +9,9 @@
 - Vérification sûre de l'application gelée (--bundle-check), manifeste du commit,
   contrôle de la signature ad hoc et package sans script de lancement/installation.
 - PKG local non signé/non notarié en l'absence de certificat Developer ID.
+- Paquet arm64 généré et contrôlé : 390 Mio, macOS 26 minimum d'après les Mach-O
+  embarqués ; application gelée valide sans GUI/audio/entraînement. Aucun installateur
+  exécuté et aucune application existante remplacée.
 
 ## Virtual Reamp — correctif de workflow — 2026-11-29
 
