@@ -3,6 +3,7 @@
 Développement actif : `PARANAM_TRAINER_SLY`. Environnement canonique : `.venv`.
 Organisation, bibliothèque de captures et archives : [ORGANIZATION_SLY.md](ORGANIZATION_SLY.md).
 Changements : [CHANGELOG_SLY.md](CHANGELOG_SLY.md).
+Virtual Reamp & Model Fusion : [guide hors ligne](VIRTUAL_REAMP.md).
 
 # ParaNAM Trainer
 

@@ -2,7 +2,7 @@
 
 
 
-## Virtual Reamp — développement par phases — 2026-11-29
+## Virtual Reamp & Model Fusion — 2026-11-29
 
 - Phase 1 : moteur NAM hors ligne sur NativeModel/playback-runtime. Chargement
   réel de l'architecture, sélection Full/Lite vérifiée et refus des taux inconnus
@@ -30,6 +30,20 @@
   métadonnées/calibrations historiques archivées octet pour octet. Les gains sont
   des facteurs numériques bruts, pas des mesures physiques ni de la normalisation.
 - Interface et actions testées hors écran avec vrai DSP, sans périphérique audio.
+
+- Phase 4 validée : chaîne réelle NAM A2 Full → Lite avec gains intermédiaires
+  comparée à la référence PyTorch ; aucun assemblage de poids. Projet natif dérivé
+  prêt pour entraînement HyperA2 manuel, sans régénération.
+- Reprise testée aussi après interruption entre checkpoint et publication du WAV ;
+  contradictions de métadonnées et délais hors fichier refusés.
+- Validation finale : 542 tests réussis dans pnam-sly / Python 3.11, zéro échec et
+  zéro erreur (60,08 s). 522 tests antérieurs, 17 nouveaux Virtual Reamp et trois
+  tests natifs DSP supplémentaires. Neuf avertissements natifs Python/Qt/SNR.
+- La dépendance déjà déclarée psutil manquait dans pnam-sly : installation hors
+  réseau de la version 7.2.2 ABI3 depuis les fichiers locaux existants, sans nouvel
+  environnement ni mise à jour des autres dépendances.
+- Guide VIRTUAL_REAMP.md et protocole de comparaison ultérieure du PNAM entraîné.
+  Aucun entraînement réel ni accès audio ; aucune modification des projets utilisateur.
 
 ## 0.8.6-SLY.2.2 — UX visible et centralisation — 2026-11-29
 

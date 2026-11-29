@@ -18,9 +18,13 @@ report = (
     args.report_dir or Path(tempfile.mkdtemp(prefix="paranam-sly-validation-"))
 ).resolve()
 report.mkdir(parents=True, exist_ok=True)
-files = ["tests/paranam/test_sly_capture_manager.py", "tests/paranam/test_sly_library.py",
-         "tests/paranam/test_virtual_reamp.py", "tests/paranam/test_virtual_dataset.py",
-         "tests/paranam/test_virtual_reamp_ui.py"]
+files = [
+    "tests/paranam/test_sly_capture_manager.py",
+    "tests/paranam/test_sly_library.py",
+    "tests/paranam/test_virtual_reamp.py",
+    "tests/paranam/test_virtual_dataset.py",
+    "tests/paranam/test_virtual_reamp_ui.py",
+]
 files += [
     "tests/capture/" + f + ".py"
     for f in [
@@ -63,6 +67,15 @@ files += [
         "test_release_080",
         "test_selection_colors",
     ]
+]
+# Native DSP only: no audio playback worker or device route.
+files += [
+    "tests/paranam/test_playback.py::" + name
+    for name in (
+        "test_native_full_lite_multiple_switch_combinations_and_calibration",
+        "test_compare_outer_calibration_and_selected_loudness_for_both_model_types",
+        "test_compare_uses_plugin_weight_update_cadence_while_controls_move",
+    )
 ]
 queue = "tests/paranam/test_queue.py"
 for node in ast.parse((root / queue).read_text()).body:

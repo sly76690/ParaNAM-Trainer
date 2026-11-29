@@ -131,3 +131,36 @@ def test_actual_static_a2_nam_full_lite(tmp_path):
         with torch.inference_mode():
             expected = model(torch.from_numpy(x), torch.tensor([5.0])).numpy()
         np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=2e-6)
+
+
+def test_serial_actual_a2_reference_with_intermediate_gains(tmp_path):
+    import torch
+    from nam.models.parametric import HyperA2
+
+    torch.set_num_threads(1)
+    torch.manual_seed(71)
+    model = HyperA2.init_from_config(
+        dict(
+            sample_rate=48000,
+            params=[dict(name="Gain", type="continuous", min=0, max=10, default=5)],
+            hypernet=dict(hidden_sizes=[4], mode="full", selector={}),
+        )
+    ).eval()
+    model.bake(torch.tensor([5.0])).export(tmp_path)
+    filename = tmp_path / "model.nam"
+    x = np.random.default_rng(54).normal(0, 0.2, 700).astype("float32")
+    chain = [
+        Stage(str(filename), size="full", input_db=3, output_db=-2),
+        Stage(str(filename), size="lite", input_db=1, output_db=2),
+    ]
+    actual, _ = render_audio(x, 48000, chain, block_size=61, warmup_seconds=0)
+    with torch.inference_mode():
+        model.set_size("full")
+        first = model(
+            torch.from_numpy(x * 10 ** (3 / 20)), torch.tensor([5.0])
+        ) * 10 ** (-2 / 20)
+        model.set_size("lite")
+        expected = (
+            model(first * 10 ** (1 / 20), torch.tensor([5.0])) * 10 ** (2 / 20)
+        ).numpy()
+    np.testing.assert_allclose(actual, expected, atol=2e-6, rtol=2e-4)

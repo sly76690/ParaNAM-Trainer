@@ -75,6 +75,10 @@ class DerivedJob:
         )
         for entry in self.entries:
             row = rows.get((entry.split, entry.y_path), {})
+            if row.get("params") is not None and row["params"] != entry.params:
+                raise ValueError(
+                    "Source dataset parameters contradict capture metadata"
+                )
             if row.get("delay") is not None:
                 if entry.delay is not None and entry.delay != row["delay"]:
                     raise ValueError("Contradictory source delay metadata")
@@ -116,8 +120,11 @@ class DerivedJob:
                 )
         else:
             self.root.mkdir(parents=True, exist_ok=True)
-            self.state = dict(config=self.config, status="pending", completed={})
-            self.save()
+            with self.lock():
+                if self.path.exists():
+                    raise ValueError("Another job reserved this destination; reload it")
+                self.state = dict(config=self.config, status="pending", completed={})
+                self.save()
 
     @contextmanager
     def lock(self):
@@ -218,6 +225,10 @@ class DerivedJob:
                     ):
                         raise ValueError(
                             "Source/input lengths, channels or sample rates differ"
+                        )
+                    if entry.delay is not None and abs(entry.delay) >= info.frames:
+                        raise ValueError(
+                            "Source alignment delay exceeds the recording length"
                         )
                     if entry.qa and (
                         entry.qa.end_timing_detected is False

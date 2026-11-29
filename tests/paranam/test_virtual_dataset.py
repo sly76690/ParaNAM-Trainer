@@ -127,3 +127,64 @@ def test_no_overwrite_existing_project_and_clipped_derivatives_excluded(
     assert derived.entries[0].qa.clipping
     assert not derived.captured_entries()
     assert (destination / "user.txt").read_text() == "keep"
+
+
+def test_derived_native_project_is_ready_for_manual_hypera2_training(
+    workspace, tmp_path
+):
+    from paranam.workspace import Workspace
+    from nam.capture.export import build_hyper_a2_model_config
+
+    for entry in workspace.project.entries:
+        samples, rate = sf.read(
+            workspace.directory / workspace.project.input_for_split(entry.split),
+            dtype="float32",
+        )
+        (workspace.directory / entry.y_path).parent.mkdir(parents=True, exist_ok=True)
+        sf.write(
+            workspace.directory / entry.y_path, samples * 0.5, rate, subtype="FLOAT"
+        )
+        entry.status = "captured"
+        entry.delay = 0
+    workspace.save()
+    job = DerivedJob(
+        workspace.directory, tmp_path / "ready-project", [Stage(str(IDENTITY))]
+    )
+    job.generate()
+    job.create_project()
+    derived = Workspace(job.root)
+    assert derived.validation_matches()
+    assert derived.training_ready()
+    assert not derived.plan_changed()
+    config = build_hyper_a2_model_config(derived.project)
+    assert "HyperA2" in str(config)
+
+
+def test_source_metadata_contradictions_are_blocked(native, tmp_path):
+    recorded(native)
+    data = build_data_config(native.project)
+    data["train"][0]["params"]["Gain"] = 7
+    (native.directory / "data.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="parameters"):
+        DerivedJob(native.directory, tmp_path / "bad", [Stage(str(IDENTITY))])
+
+
+def test_checkpoint_before_wav_publication_recovers_after_interruption(
+    native, tmp_path
+):
+    import os
+
+    recorded(native)
+    stages = [Stage(str(IDENTITY))]
+    job = DerivedJob(native.directory, tmp_path / "interrupted", stages)
+    job.generate()
+    record = job.state["completed"]["0"]
+    output = job.root / record["output"]
+    fingerprint = sha256(output)
+    os.rename(output, job.root / record["temporary"])
+    job.state["status"] = "running"
+    job.save()
+    resumed = DerivedJob(native.directory, job.root, stages)
+    assert resumed.generate()["completed"] == 1
+    assert sha256(output) == fingerprint
+    assert not (job.root / record["temporary"]).exists()

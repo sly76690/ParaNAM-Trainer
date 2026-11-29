@@ -7,7 +7,12 @@
   onze tests cumulés réussis dans pnam-sly.
 - Phase 3 validée : neuvième page native, deux tests UI/worker hors écran, sans
   déplacer les indices historiques. La préécoute produit un WAV sans démarrer de lecture.
-- Phase 4 : validation de fusion en série et non-régression complète en cours.
+- Phase 4 validée : série NAM A2 Full → Lite comparée à PyTorch avec niveaux
+  intermédiaires ; 542 tests réussis (522 antérieurs + 17 nouveaux + 3 DSP natifs),
+  zéro échec/erreur, code de sortie 0, en 60,08 s sous pnam-sly / Python 3.11.
+- Les projets dérivés passent les contrôles natifs de validation, training_ready
+  et plan_changed ; l'utilisateur lance ensuite son entraînement manuellement.
+- Neuf avertissements natifs Python/Qt/SNR ; application réelle non lancée.
 - Aucun entraînement autorisé automatiquement. La comparaison d'un futur modèle
   fusionné entraîné avec la chaîne de référence reste une validation ultérieure.
 
@@ -17,3 +22,25 @@ Le binaire local a été compilé via native/CMakeLists.txt avec les sources loc
 (patches natifs prévus par ce build), puis les sources des sous-modules remises à
 leur état initial propre ; patch et en-tête générés conservés dans build/playback.
 Les contrats de modèle et le runtime Sonulab ne sont pas modifiés.
+
+## Points de sauvegarde et limites
+
+- Phase 1 : `9a7762e` — Native offline NAM inference.
+- Phase 2 : `7de62a9` — Resumable derived capture datasets.
+- Phase 3 : `d389f71` — Native offline fusion workspace.
+- Phase 4 : commit de validation finale et documentation (voir git log).
+
+Aucun nouveau dépôt ou environnement créé. Le Conda pnam-sly existant a été utilisé
+pour toute cette validation. psutil, déjà déclaré par le projet mais absent, a été
+installé hors réseau en version 7.2.2 via une wheel ABI3 reconstruite à partir des
+fichiers locaux de la distribution existante ; autres environnements inchangés.
+
+Limites explicites : mono ; fréquences modèle/WAV connues et égales ; pas de transfert
+automatique de courbes analytiques Linear Volume dans une chaîne non linéaire ;
+préécoute rendue en WAV sans lecture matérielle. L'alignement conserve le délai source
+et compense uniquement les latences de transport déclarées vérifiées, pas la phase
+musicale. La QA transformée et une calibration de sortie physique ne sont pas inventées.
+
+Voir VIRTUAL_REAMP.md pour le parcours et la validation future Full/Lite du PNAM
+réentraîné face aux prises Validation de référence. Cette qualité de fusion entraînée
+n'est pas évaluée ici, car aucun entraînement n'a été lancé.
