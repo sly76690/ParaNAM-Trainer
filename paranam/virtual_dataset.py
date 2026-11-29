@@ -34,7 +34,10 @@ class DerivedJob:
                 "Derived destination must be separate from the original project"
             )
         self.raw = json.loads((self.source / "capture_project.json").read_text())
-        self.project = CaptureProject.model_validate(self.raw)
+        normalized = copy.deepcopy(self.raw)
+        for name in ("input_level_dbu", "output_level_dbu", "capture_level_dbfs"):
+            normalized.setdefault(name, None)
+        self.project = CaptureProject.model_validate(normalized)
         self.project.control_specs()
         if self.project.output_gain or any(
             getattr(c, "clean_volume", False) for c in self.project.control_specs()
@@ -375,6 +378,13 @@ class DerivedJob:
                     if peak["clipped_samples"]:
                         issues.append(
                             "Derived output clips; reduce explicit gains and regenerate"
+                        )
+                    if (
+                        entry.capture_window is None
+                        and f"{entry.split}_window" not in self.raw
+                    ):
+                        issues.append(
+                            "Source capture window is unknown; verify before training"
                         )
                     if entry.delay is None:
                         issues.append(

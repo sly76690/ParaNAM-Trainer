@@ -188,3 +188,34 @@ def test_checkpoint_before_wav_publication_recovers_after_interruption(
     assert resumed.generate()["completed"] == 1
     assert sha256(output) == fingerprint
     assert not (job.root / record["temporary"]).exists()
+
+
+def test_legacy_unknown_calibration_and_windows_are_not_invented(native, tmp_path):
+    recorded(native)
+    path = native.directory / "capture_project.json"
+    raw = json.loads(path.read_text())
+    for name in (
+        "input_level_dbu",
+        "output_level_dbu",
+        "capture_level_dbfs",
+        "train_window",
+        "validation_window",
+    ):
+        raw.pop(name, None)
+    path.write_text(json.dumps(raw))
+    original = path.read_bytes()
+    job = DerivedJob(native.directory, tmp_path / "unknowns", [Stage(str(IDENTITY))])
+    job.generate()
+    job.create_project()
+    project = CaptureProject.model_validate_json(
+        (job.root / "capture_project.json").read_text()
+    )
+    assert project.input_level_dbu is None and project.output_level_dbu is None
+    assert project.capture_level_dbfs is None
+    assert not project.captured_entries()
+    assert any(
+        "window is unknown" in issue
+        for issue in project.entries[0].user_metadata["sly_manager"]["import_issues"]
+    )
+    assert path.read_bytes() == original
+    assert (job.root / "virtual_sources/capture_project.json").read_bytes() == original

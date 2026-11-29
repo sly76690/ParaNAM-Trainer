@@ -77,7 +77,9 @@ historiques, valeurs paramétriques et splits Train/Validation. Les entrées ori
 sont copiées octet pour octet et vérifiées. Le nombre d'échantillons et le taux du
 retour doivent correspondre à son entrée ; les contradictions de paramètres/délai,
 les QA de timing invalides et les sources écrêtées sont bloquées. Un délai source
-inconnu n'est pas inventé : la sortie reste exclue jusqu'à vérification.
+inconnu n'est pas inventé : la sortie reste exclue jusqu'à vérification. Il en va de
+même d'une fenêtre d'apprentissage absente. Une calibration absente du JSON historique
+reste inconnue ; aucun zéro n'est injecté pour remplir la valeur manquante.
 
 Les prises sources Skipped/Excluded/Error/Pending ne sont pas de nouvelles acquisitions
 utilisables ; elles restent dans le projet original et ne sont pas réactivées. Les

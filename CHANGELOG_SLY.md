@@ -36,14 +36,18 @@
   prêt pour entraînement HyperA2 manuel, sans régénération.
 - Reprise testée aussi après interruption entre checkpoint et publication du WAV ;
   contradictions de métadonnées et délais hors fichier refusés.
-- Validation finale : 542 tests réussis dans pnam-sly / Python 3.11, zéro échec et
-  zéro erreur (60,08 s). 522 tests antérieurs, 17 nouveaux Virtual Reamp et trois
+- Validation finale : 543 tests réussis dans pnam-sly / Python 3.11, zéro échec et
+  zéro erreur (61,00 s). 522 tests antérieurs, 18 nouveaux Virtual Reamp et trois
   tests natifs DSP supplémentaires. Neuf avertissements natifs Python/Qt/SNR.
 - La dépendance déjà déclarée psutil manquait dans pnam-sly : installation hors
   réseau de la version 7.2.2 ABI3 depuis les fichiers locaux existants, sans nouvel
   environnement ni mise à jour des autres dépendances.
 - Guide VIRTUAL_REAMP.md et protocole de comparaison ultérieure du PNAM entraîné.
   Aucun entraînement réel ni accès audio ; aucune modification des projets utilisateur.
+
+- Relecture finale : calibrations absentes des sources 0.8.5 conservées inconnues
+  (pas de zéro injecté) ; fenêtres inconnues explicitement bloquantes pour apprendre
+  sur les dérivés. Régression dédiée validée, métadonnées originales inchangées.
 
 ## 0.8.6-SLY.2.2 — UX visible et centralisation — 2026-11-29
 

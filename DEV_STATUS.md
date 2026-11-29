@@ -8,8 +8,8 @@
 - Phase 3 validée : neuvième page native, deux tests UI/worker hors écran, sans
   déplacer les indices historiques. La préécoute produit un WAV sans démarrer de lecture.
 - Phase 4 validée : série NAM A2 Full → Lite comparée à PyTorch avec niveaux
-  intermédiaires ; 542 tests réussis (522 antérieurs + 17 nouveaux + 3 DSP natifs),
-  zéro échec/erreur, code de sortie 0, en 60,08 s sous pnam-sly / Python 3.11.
+  intermédiaires ; 543 tests réussis (522 antérieurs + 18 nouveaux + 3 DSP natifs),
+  zéro échec/erreur, code de sortie 0, en 61,00 s sous pnam-sly / Python 3.11.
 - Les projets dérivés passent les contrôles natifs de validation, training_ready
   et plan_changed ; l'utilisateur lance ensuite son entraînement manuellement.
 - Neuf avertissements natifs Python/Qt/SNR ; application réelle non lancée.
@@ -28,7 +28,8 @@ Les contrats de modèle et le runtime Sonulab ne sont pas modifiés.
 - Phase 1 : `9a7762e` — Native offline NAM inference.
 - Phase 2 : `7de62a9` — Resumable derived capture datasets.
 - Phase 3 : `d389f71` — Native offline fusion workspace.
-- Phase 4 : commit de validation finale et documentation (voir git log).
+- Phase 4 : `c98b8f2` — Serial A2 fusion validation and guide.
+- Durcissement final : métadonnées anciennes inconnues préservées (voir git log).
 
 Aucun nouveau dépôt ou environnement créé. Le Conda pnam-sly existant a été utilisé
 pour toute cette validation. psutil, déjà déclaré par le projet mais absent, a été
