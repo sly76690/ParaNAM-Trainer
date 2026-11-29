@@ -8,8 +8,10 @@
 - Projet réel Awake Lead V3 Virtual migré par copie validée : 25 prises (20/5),
   39 fichiers originaux intacts, toutes les empreintes WAV conservées ; aucun DSP.
 - Copie prête à entraîner ; plan inchangé. Original sous Documents conservé.
-- 550 tests réussis (543 antérieurs + 7 nouveaux), zéro échec/erreur, code final 0 ;
-  durée 58,51 s. Les tests DSP historiques emploient uniquement des fixtures
+- Les modifications ultérieures de nom/modèle/notes sont préservées ; Create ouvre
+  le projet existant sans republication ni modification du checkpoint historique.
+- 552 tests réussis (543 antérieurs + 9 nouveaux), zéro échec/erreur, code final 0 ;
+  durée 59,36 s. Les tests DSP historiques emploient uniquement des fixtures
   synthétiques, jamais les WAV du projet réel migré.
 - Aucun nouvel environnement, capture, entraînement ni suppression de données.
 

@@ -35,7 +35,9 @@ def owned_path(root, value):
     return safe_path(root, path)
 
 
-def validate_project(root, *, expected_count=None, reference_root=None):
+def validate_project(
+    root, *, expected_count=None, reference_root=None, allow_metadata_edits=False
+):
     root = Path(root).resolve()
     reference_root = Path(reference_root).resolve() if reference_root else root
 
@@ -51,11 +53,14 @@ def validate_project(root, *, expected_count=None, reference_root=None):
     )
     if expected_count is not None and len(project.entries) != expected_count:
         raise ValueError("Unexpected capture count")
+    metadata_edits = []
     for name, fingerprint in job["project_files"].items():
         if sha256(safe_path(root, name)) != fingerprint:
-            raise ValueError(
-                "Project metadata differs from its completed checkpoint; review first"
-            )
+            if not allow_metadata_edits:
+                raise ValueError(
+                    "Project metadata differs from its completed checkpoint; review first"
+                )
+            metadata_edits.append(name)
     ledger = {resolve(value["output"]): value for value in job["completed"].values()}
     verified = []
     for entry in project.entries:
@@ -127,7 +132,8 @@ def validate_project(root, *, expected_count=None, reference_root=None):
         splits=dict(Counter(entry.split for entry in project.entries)),
         verified_wavs=verified,
         status="complete",
-        metadata_checkpoint_verified=True,
+        metadata_checkpoint_verified=not metadata_edits,
+        metadata_edits=metadata_edits,
     )
 
 

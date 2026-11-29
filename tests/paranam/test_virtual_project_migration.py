@@ -11,6 +11,7 @@ from paranam.virtual_project_migration import (
     inventory,
 )
 from paranam.sly_library import sha256
+from paranam.virtual_reamp import Stage
 from nam.capture.export import build_data_config
 
 
@@ -37,7 +38,7 @@ def completed_without_rendering(native, *, absolute=False):
         "config": {
             "source": str(native.directory.parent / "raw-source"),
             "source_files": {input_name: sha256(native.directory / input_name)},
-            "stages": [{"model": str(IDENTITY), "sha256": fingerprint}],
+            "stages": [Stage(str(IDENTITY)).receipt()],
         },
         "completed": {
             "0": {
@@ -93,3 +94,61 @@ def test_migration_refuses_corrupt_audio_or_existing_destination(native, tmp_pat
         migrate_project(native.directory, tmp_path / "copy")
     assert (destination / "keep.txt").read_text() == "keep"
     assert not (tmp_path / "copy").exists()
+
+
+def test_edited_description_can_be_validated_readonly_but_audio_metadata_cannot(
+    native, tmp_path
+):
+    completed_without_rendering(native)
+    path = native.directory / "capture_project.json"
+    raw = json.loads(path.read_text())
+    raw["user_metadata"]["name"] = "My Fusion"
+    path.write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match="metadata differs"):
+        validate_project(native.directory)
+    report = validate_project(native.directory, allow_metadata_edits=True)
+    assert report["metadata_edits"] == ["capture_project.json"]
+    raw["entries"][0]["params"]["Gain"] = 7
+    path.write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match="parameters"):
+        validate_project(native.directory, allow_metadata_edits=True)
+
+
+def test_create_existing_edited_project_never_republishes_or_renders(
+    native, tmp_path, qapp, monkeypatch
+):
+    from paranam import virtual_reamp_ui
+
+    completed_without_rendering(native)
+    path = native.directory / "capture_project.json"
+    raw = json.loads(path.read_text())
+    raw["user_metadata"]["notes"] = "User edits retained"
+    path.write_text(json.dumps(raw))
+    before = path.read_bytes()
+    checkpoint = native.directory / "virtual-reamp-job.json"
+    job = json.loads(checkpoint.read_text())
+    job["completed"]["0"]["receipt"]["levels"] = [{"after": {"clipped_samples": 2}}]
+    checkpoint.write_text(json.dumps(job))
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Must not render or republish an existing project")
+
+    monkeypatch.setattr(virtual_reamp_ui, "DerivedJob", forbidden)
+    monkeypatch.setattr(virtual_reamp_ui, "render_audio", forbidden)
+    monkeypatch.setattr(virtual_reamp_ui, "render_file", forbidden)
+    worker = virtual_reamp_ui.ReampWorker(
+        "create",
+        native.directory.parent / "raw-source",
+        native.directory,
+        [Stage(str(IDENTITY))],
+        library_root=tmp_path / "catalog",
+    )
+    results = []
+    errors = []
+    worker.result.connect(results.append)
+    worker.failed.connect(errors.append)
+    worker.run()
+    assert not errors and results[0]["status"] == "complete"
+    assert path.read_bytes() == before
+    assert results[0]["metadata_edits"] == ["capture_project.json"]
+    assert results[0]["clipped"] == 1

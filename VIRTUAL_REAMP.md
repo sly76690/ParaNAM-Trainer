@@ -184,3 +184,8 @@ Les chemins internes absolus sont rebasés quand nécessaire et les hashes de ch
 actualisés ; les références historiques extérieures restent des provenances.
 Aucun projet existant n'est écrasé. Une migration contenant des instances d'entraînement
 figées doit utiliser leur parcours natif de déplacement dédié.
+
+Les modifications descriptives apportées ensuite au projet copié restent intactes.
+Create valide alors les acquisitions et ouvre le projet déjà publié sans le republier,
+sans remplacer ses métadonnées ni réécrire son checkpoint historique. Les contrôles
+de paramètres, splits, délais, entrées, modèles et intégrité des WAV restent actifs.

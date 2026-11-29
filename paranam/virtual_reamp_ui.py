@@ -59,6 +59,47 @@ class ReampWorker(QThread):
     def run(self):
         try:
             check_cancel(self.stopping.is_set)
+            if (
+                self.operation == "create"
+                and (self.destination / "capture_project.json").is_file()
+            ):
+                from .virtual_project_migration import validate_project
+
+                validation = validate_project(
+                    self.destination, allow_metadata_edits=True
+                )
+                checkpoint = json.loads(
+                    (self.destination / "virtual-reamp-job.json").read_text()
+                )
+                config = checkpoint["config"]
+                if Path(config["source"]).resolve() != self.source.resolve() or config[
+                    "stages"
+                ] != [stage.receipt() for stage in self.stages]:
+                    raise ValueError(
+                        "Existing project uses a different source or chain; open it normally or choose a new destination"
+                    )
+                from .sly_library import CaptureLibrary
+
+                CaptureLibrary(self.library_root).register_project(self.destination)
+                self.result.emit(
+                    dict(
+                        status="complete",
+                        destination=str(self.destination),
+                        completed=len(checkpoint["completed"]),
+                        total=len(checkpoint["completed"]),
+                        metadata_edits=validation["metadata_edits"],
+                        clipped=sum(
+                            bool(
+                                record["receipt"].get("levels")
+                                and record["receipt"]["levels"][-1]["after"][
+                                    "clipped_samples"
+                                ]
+                            )
+                            for record in checkpoint["completed"].values()
+                        ),
+                    )
+                )
+                return
             if self.operation in ("generate", "create"):
                 job = DerivedJob(self.source, self.destination, self.stages)
                 if self.operation == "generate":

@@ -19,7 +19,10 @@
 - Préférences réelles sauvegardées puis répertoire PNAM mémorisé ; copie validée
   ajoutée aux récents sans retirer les entrées existantes. Bibliothèque actualisée
   avec la nouvelle localisation, sans supprimer les références de l'original.
-- Validation : 550 tests réussis, zéro échec et zéro erreur (58,51 s), neuf
+- Un projet déjà créé est validé puis ouvert sans republication ; les modifications
+  descriptives de l'utilisateur restent intactes et les avertissements enregistrés
+  sont conservés. Les changements de paramètres/splits/délais/WAV restent bloquants.
+- Validation : 552 tests réussis, zéro échec et zéro erreur (59,36 s), neuf
   avertissements natifs Python/Qt/SNR. Aucun réamping du projet réel recalculé,
   aucune acquisition, aucun entraînement, aucune suppression ni nouvel environnement.
 
