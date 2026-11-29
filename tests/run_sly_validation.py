@@ -18,7 +18,9 @@ report = (
     args.report_dir or Path(tempfile.mkdtemp(prefix="paranam-sly-validation-"))
 ).resolve()
 report.mkdir(parents=True, exist_ok=True)
-files = ["tests/paranam/test_sly_capture_manager.py", "tests/paranam/test_sly_library.py"]
+files = ["tests/paranam/test_sly_capture_manager.py", "tests/paranam/test_sly_library.py",
+         "tests/paranam/test_virtual_reamp.py", "tests/paranam/test_virtual_dataset.py",
+         "tests/paranam/test_virtual_reamp_ui.py"]
 files += [
     "tests/capture/" + f + ".py"
     for f in [

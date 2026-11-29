@@ -5,7 +5,9 @@
 - Phase 1 validée : 6 tests d'inférence native hors ligne, Full/Lite et blocs.
 - Phase 2 validée : datasets natifs dérivés, checkpoints, intégrité, bibliothèque ;
   onze tests cumulés réussis dans pnam-sly.
-- Phase 3 (interface) et validation de fusion en série : en cours.
+- Phase 3 validée : neuvième page native, deux tests UI/worker hors écran, sans
+  déplacer les indices historiques. La préécoute produit un WAV sans démarrer de lecture.
+- Phase 4 : validation de fusion en série et non-régression complète en cours.
 - Aucun entraînement autorisé automatiquement. La comparaison d'un futur modèle
   fusionné entraîné avec la chaîne de référence reste une validation ultérieure.
 

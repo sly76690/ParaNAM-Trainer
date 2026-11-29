@@ -311,6 +311,8 @@ class DerivedJob:
             ws.directory = self.root
             ws.project = self.project.model_copy(deep=True)
             ws.project.name = self.root.name
+            # Raw digital gains are not a measurement of a physical output converter.
+            ws.project.output_level_dbu = None
             ws.project.entries = []
             ws.project.unused_recordings = {}
             ws.preferences = {
@@ -319,6 +321,9 @@ class DerivedJob:
             }
             ws.preferences.pop("_queue_source_project", None)
             ws.preferences.pop("_retrain_source_job", None)
+            ws.preferences.pop("pending_calibration", None)
+            if "capture_calibration" in ws.preferences:
+                ws.preferences["capture_calibration"]["output_level_dbu"] = None
             ws.preferences["capture_level_dbfs"] = ws.project.capture_level_dbfs
             for split in ("train", "validation"):
                 original = self.project.input_for_split(split)
@@ -389,6 +394,9 @@ class DerivedJob:
                         shutil.copyfileobj(src, dst)
                 if sha256(target) != receipt["sha256"]:
                     raise ValueError("Archived model changed")
+            for name in ("capture_project.json", "paranam.json", "data.json"):
+                if name in self.hashes:
+                    self._copy_input(name, "virtual_sources/" + name)
             self.verify_sources()
             CaptureManager(ws)._commit(lambda candidate: None)
             self.state["status"] = "complete"

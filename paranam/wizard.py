@@ -319,6 +319,10 @@ class WizardWindow(
             step.setCheckable(True)
             rail.addWidget(step)
             self.steps.append(step)
+        self.virtual_reamp_button = button(" Virtual Reamp", lambda: self.navigate(8))
+        self.virtual_reamp_button.setObjectName("step")
+        self.virtual_reamp_button.setCheckable(True)
+        rail.addWidget(self.virtual_reamp_button)
         rail.addStretch()
         self.editor_button = button(" Editor", lambda: self.navigate(7))
         self.editor_button.setObjectName("step")
@@ -336,6 +340,7 @@ class WizardWindow(
         # 7 despite appearing immediately above Settings in the sidebar.
         self.steps.append(self.settings_button)
         self.steps.append(self.editor_button)
+        self.steps.append(self.virtual_reamp_button)
         root.addWidget(sidebar)
         right = QWidget()
         content = QVBoxLayout(right)
@@ -375,6 +380,7 @@ class WizardWindow(
                 self._play,
                 self._settings,
                 self._editor,
+                self._virtual_reamp,
             )
         ):
             page = QWidget()
@@ -1172,6 +1178,18 @@ class WizardWindow(
         self.rig_ready.toggled.connect(self.update_enabled)
         self.rig_ready.toggled.connect(self._update_capture_blink)
 
+    def _virtual_reamp(self, layout):
+        from .virtual_reamp_ui import VirtualReampPage
+        self.virtual_page = VirtualReampPage(self)
+        layout.addWidget(self.virtual_page)
+
+    def closeEvent(self, event):
+        if getattr(self, "virtual_page", None) and self.virtual_page.running():
+            self.virtual_page.cancel()
+            event.ignore()
+            return
+        super().closeEvent(event)
+
     def _training(self, layout):
         layout.addWidget(label("TURN CAPTURES INTO AN INSTRUMENT", "eyebrow"))
         self.training_title = label("Train your ParametricSlimmableContainer.", "title")
@@ -1891,9 +1909,8 @@ class WizardWindow(
         self.save_preferences()
 
     def busy(self):
-        return self.worker is not None or getattr(
-            self, "play_worker", None
-        ) is not None
+        return (self.worker is not None or getattr(self, "play_worker", None) is not None
+                or (getattr(self, "virtual_page", None) is not None and self.virtual_page.running()))
 
     def notify_error(self, error):
         QMessageBox.warning(self, "ParaNAM Trainer", str(error))
@@ -1913,6 +1930,8 @@ class WizardWindow(
             self._settings_return_page = self.pages.currentIndex()
         if index == 7 and self.pages.currentIndex() != 7:
             self._editor_return_page = self.pages.currentIndex()
+        if index == 8 and self.pages.currentIndex() != 8:
+            self._virtual_return_page = self.pages.currentIndex()
         if index != 6:
             self._stop_settings_audio()
         if index != 2 and self.session and self.worker is None:
@@ -1927,7 +1946,7 @@ class WizardWindow(
             self.queue_table.resizeColumnsToContents()
         if index == 6:
             self._sync_settings_audio(retry=True)
-        self.project_label.setVisible(index not in (6, 7))
+        self.project_label.setVisible(index not in (6, 7, 8))
         listening = getattr(self, "play_worker", None) is not None
         self.play_transport_bar.setVisible(index != 5 and listening)
         self.footer_note.setVisible(index != 5 and not listening)
@@ -1947,6 +1966,9 @@ class WizardWindow(
         self.update_enabled()
 
     def back(self):
+        if self.pages.currentIndex() == 8:
+            self.navigate(getattr(self, "_virtual_return_page", 0))
+            return
         if self.pages.currentIndex() == 6:
             self.navigate(getattr(self, "_settings_return_page", 0))
             return

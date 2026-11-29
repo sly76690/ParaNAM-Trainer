@@ -37,6 +37,10 @@ def test_derived_metadata_splits_input_hashes_and_originals(native, tmp_path):
     assert [e.split for e in derived.entries] == ["train", "validation"]
     assert [e.delay for e in derived.entries] == [-1, -1]
     assert derived.alignment_lead_samples == native.project.alignment_lead_samples
+    assert derived.output_level_dbu is None
+    assert sha256(job.root / "virtual_sources/capture_project.json") == sha256(
+        native.directory / "capture_project.json"
+    )
     for old, new in zip(native.project.entries, derived.entries):
         x, rate = sf.read(native.directory / old.y_path)
         y, new_rate = sf.read(job.root / new.y_path)

@@ -22,6 +22,15 @@
 - Onze tests réussis (inférence + datasets), dont vrais NAM A2 statiques Full/Lite,
   conservation des originaux, reprise sans retraitement et refus des altérations.
 
+- Phase 3 : neuvième page Virtual Reamp & Model Fusion, sans déplacer les pages
+  natives. Chaîne NAM ordonnée, Full/Lite, gains, contrôles fixes JSON et latence
+  vérifiée ; préécoute rendue en WAV hors lecture, analyse, progression, annulation,
+  génération puis création explicite du projet et inscription dans la bibliothèque.
+- QA des signaux dérivés non inventée ; calibration physique de sortie inconnue,
+  métadonnées/calibrations historiques archivées octet pour octet. Les gains sont
+  des facteurs numériques bruts, pas des mesures physiques ni de la normalisation.
+- Interface et actions testées hors écran avec vrai DSP, sans périphérique audio.
+
 ## 0.8.6-SLY.2.2 — UX visible et centralisation — 2026-11-29
 
 - Remplacement des boutons miniatures d'en-tête par une barre visible au-dessus de

@@ -342,7 +342,7 @@ def test_native_wizard_keeps_pages_esr_and_queue_and_adds_manager(window, native
     from PySide6.QtWidgets import QPushButton
 
     window._attach(native)
-    assert window.pages.count() == 8
+    assert window.pages.count() == 9
     assert window.queue_controller is not None
     labels = {b.text() for b in window.sly_toolbar.findChildren(QPushButton)}
     assert {
