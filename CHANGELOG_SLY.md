@@ -2,6 +2,14 @@
 
 
 
+## Packaging PKG SLY — 2026-11-29
+
+- Construction macOS arm64 dédiée sans entraîner, installer ou démarrer l'interface
+  audio. Application SLY distincte de l'amont ; ressources/licences natives conservées.
+- Vérification sûre de l'application gelée (--bundle-check), manifeste du commit,
+  contrôle de la signature ad hoc et package sans script de lancement/installation.
+- PKG local non signé/non notarié en l'absence de certificat Developer ID.
+
 ## Virtual Reamp — correctif de workflow — 2026-11-29
 
 - Projets natifs, imports et Virtual Reamp : défaut ~/Downloads/PNAM ; dossier de

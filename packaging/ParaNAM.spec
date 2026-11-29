@@ -7,6 +7,9 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules, coll
 
 root = Path(SPECPATH).parent
 VERSION = runpy.run_path(str(root / "paranam" / "__init__.py"))["__version__"]
+SLY = os.environ.get("PARANAM_SLY_BUILD") == "1"
+APP_LABEL = "ParaNAM Trainer SLY" if SLY else "ParaNAM Trainer"
+BUNDLE_VERSION = VERSION.split("+")[0] if SLY else VERSION
 data = [(str(root / "LICENSE"), "licenses"),
         (str(root / "CREDITS.md"), "licenses"),
         (str(root / "nam/_dependencies/auraloss/LICENSE"), "licenses/auraloss"),
@@ -20,6 +23,8 @@ for package in ("nam", "paranam", "pytorch_lightning", "lightning_fabric", "libr
 # Lightning checks these paths on disk before importing checkpoint version info.
 for package in ("pytorch_lightning", "lightning_fabric"):
     data += collect_data_files(package, includes=["__about__.py", "__version__.py"], include_py_files=True)
+if SLY:
+    data.append((os.environ["PARANAM_SLY_MANIFEST"], "paranam/assets"))
 binaries = []
 binaries += collect_dynamic_libs("paranam")
 runtime = root / "external" / "playback-runtime"
@@ -63,15 +68,19 @@ pyz = PYZ(analysis.pure)
 # The Windows Start-menu entry is a tiny Win32 executable so the shell never
 # needs to wait for PyInstaller/Python/Torch startup. Worker invocations still
 # use sys.executable, which points to the bundled Core process.
-exe_name = "ParaNAM Trainer Core" if sys.platform == "win32" else "ParaNAM Trainer"
+exe_name = "ParaNAM Trainer Core" if sys.platform == "win32" else APP_LABEL
 exe = EXE(pyz, analysis.scripts, [], exclude_binaries=True, name=exe_name,
           debug=False, bootloader_ignore_signals=False, strip=False, upx=False, console=False,
           icon=str(root / "packaging" / "icon.ico") if sys.platform == "win32" and (root / "packaging" / "icon.ico").exists() else None)
-bundle = COLLECT(exe, analysis.binaries, analysis.datas, strip=False, upx=False, name="ParaNAM Trainer")
+bundle = COLLECT(exe, analysis.binaries, analysis.datas, strip=False, upx=False, name=APP_LABEL)
 if sys.platform == "darwin":
-    app = BUNDLE(bundle, name="ParaNAM Trainer.app", bundle_identifier="com.dlc86.paranamtrainer",
+    app = BUNDLE(bundle, name=APP_LABEL + ".app", bundle_identifier="com.sly.paranamtrainer" if SLY else "com.dlc86.paranamtrainer",
                  icon=str(root / "packaging" / "icon.icns"),
-                 info_plist={"CFBundleShortVersionString":VERSION, "CFBundleVersion":VERSION,
+                 info_plist={"CFBundleShortVersionString":BUNDLE_VERSION, "CFBundleVersion":BUNDLE_VERSION,
+                             "CFBundleDisplayName": APP_LABEL,
+                             "CFBundleGetInfoString": APP_LABEL + " " + VERSION,
+                             "ParaNAMSLYVersion": VERSION,
+                             "ParaNAMSLYRevision": os.environ.get("PARANAM_SLY_REVISION", ""),
                              "NSMicrophoneUsageDescription":"Record your rig and timing loopback to create an amp model.",
                              "NSHighResolutionCapable":True})
 
