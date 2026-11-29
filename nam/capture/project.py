@@ -203,6 +203,7 @@ class KnobModel(_BaseModel):
     mute_at_max: bool = False
     avoid_below: _Optional[float] = None
     avoid_above: _Optional[float] = None
+    allowed_values: _Optional[tuple[float, ...]] = None
 
     def to_knob_spec(self) -> KnobSpec:
         return KnobSpec(
@@ -210,6 +211,7 @@ class KnobModel(_BaseModel):
             min=self.min,
             max=self.max,
             step=self.step,
+            allowed_values=self.allowed_values,
             default=self.default,
             avoid_zero=self.avoid_zero,
             is_gain=self.is_gain,
@@ -377,6 +379,8 @@ class CaptureEntryModel(_BaseModel):
     index: int
     capture_id: _Optional[str] = None
     capture_name: _Optional[str] = None
+    capture_input: _Optional[str] = None
+    capture_window: _Optional[WindowModel] = None
     validation_from_tail: bool = False  # Static WAV import reserves the last 9 seconds.
     user_metadata: dict[str, _Any] = _Field(default_factory=dict)
     split: Literal["train", "validation", "gain"]
@@ -494,8 +498,15 @@ class CaptureProject(_BaseModel):
     ) -> list[CaptureEntryModel]:
         return [entry for entry in self.entries if entry.split == split]
 
+    @staticmethod
+    def capture_enabled(entry):
+        info = entry.user_metadata.get("sly_manager", {})
+        return info.get("state") not in ("excluded", "skipped", "error") and not info.get("import_issues")
+
     def classification_for_entry(self, entry: CaptureEntryModel) -> _Optional[str]:
         """An exact setting may be shown in Capture while excluded from training."""
+        if not self.capture_enabled(entry):
+            return "avoid"
         if entry.split not in ("train", "validation"):
             return None
         if entry.params in self.avoided_settings:
@@ -543,7 +554,7 @@ class CaptureProject(_BaseModel):
     def captured_entries(self, *, include_synthetic=False) -> list[CaptureEntryModel]:
         return [
             entry for entry in self.entries
-            if entry.status == "captured" and (
+            if entry.status == "captured" and self.capture_enabled(entry) and (
                 (include_synthetic and entry.synthetic_mute)
                 or self.classification_for_entry(entry) is None
             )

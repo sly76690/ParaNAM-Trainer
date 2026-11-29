@@ -147,10 +147,10 @@ def build_data_config(project: CaptureProject, *, include_synthetic=True) -> dic
             entry.split == "validation" and entry.capture_id in imported
         ):
             continue
-        window = project.window_for_split(entry.split)
+        window = entry.capture_window or project.window_for_split(entry.split)
         splits[entry.split].append(
             {
-                "x_path": project.input_for_split(entry.split),
+                "x_path": entry.capture_input or project.input_for_split(entry.split),
                 "y_path": entry.y_path,
                 "delay": 0 if entry.delay is None else entry.delay,
                 **(
@@ -541,7 +541,7 @@ def build_al_model_config(
 ) -> dict[str, _Any]:
     params = []
     for knob in project.knob_specs():
-        spec = knob.to_param_spec().to_dict()
+        spec = knob.to_param_spec().to_capture_dict()
         # enum_names is a switch-only field; continuous-only projects don't carry it.
         if spec["type"] != "switch":
             del spec["enum_names"]

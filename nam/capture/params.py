@@ -19,6 +19,8 @@ from typing import Optional as _Optional
 from typing import Sequence as _Sequence
 
 from ..models.parametric._spec import ParamSpec as _ParamSpec
+from ..models.parametric._spec import validate_allowed_values as _validate_allowed_values
+from ..models.parametric._spec import allowed_capture_values as _allowed_capture_values
 
 DEFAULT_KNOB_STEP = 0.5
 
@@ -63,6 +65,7 @@ class KnobSpec:
     mute_at_max: bool = False
     avoid_below: _Optional[float] = None
     avoid_above: _Optional[float] = None
+    allowed_values: _Optional[tuple[float, ...]] = None
 
     def __post_init__(self):
         if not str(self.name).strip():
@@ -92,6 +95,8 @@ class KnobSpec:
                 f"Knob {self.name!r} step must not exceed the range width; "
                 f"got {self.step} > {self.max - self.min}"
             )
+        requested_default = self.default
+        object.__setattr__(self, "allowed_values", _validate_allowed_values(self.allowed_values, self.min, self.max))
         if self.default is None:
             object.__setattr__(
                 self,
@@ -108,6 +113,9 @@ class KnobSpec:
                     f"got {default}"
                 )
             object.__setattr__(self, "default", default)
+        if self.allowed_values is not None:
+            reference = 0.5 * (self.min + self.max) if requested_default is None else self.default
+            object.__setattr__(self, "default", min(self.allowed_values, key=lambda v: abs(v - reference)))
         object.__setattr__(self, "avoid_zero", bool(self.avoid_zero))
         object.__setattr__(self, "is_gain", bool(self.is_gain))
         object.__setattr__(self, "mute_at_min", bool(self.mute_at_min))
@@ -131,7 +139,13 @@ class KnobSpec:
         # Only Avoid restrictions remove points from the capture grid.
         exclude_min = self.avoid_zero
         exclude_max = self.avoid_max
-        if exclude_min and exclude_max and not (
+        if self.allowed_values is not None:
+            if (self.clean_volume or self.mute_at_max) and self.max not in self.allowed_values:
+                raise ValueError("Native volume calibration / Mute at maximum requires the maximum in Custom Values")
+            if self.mute_at_min and self.min not in self.allowed_values:
+                raise ValueError("Mute at minimum requires the minimum in Custom Values")
+            _allowed_capture_values(self.to_param_spec())
+        if self.allowed_values is None and exclude_min and exclude_max and not (
             (_math.floor(self.min / self.step + 1e-10) + 1) * self.step
             < self.max - 1e-10
         ):
@@ -153,6 +167,7 @@ class KnobSpec:
             avoid_above=self.avoid_above,
             sampling_bias=self.sampling_bias,
             clean_volume=self.clean_volume,
+            allowed_values=self.allowed_values,
         )
 
     def to_dict(self) -> dict[str, _Any]:
@@ -162,6 +177,7 @@ class KnobSpec:
             "max": self.max,
             "step": self.step,
             "default": self.default,
+            **({"allowed_values": list(self.allowed_values)} if self.allowed_values is not None else {}),
             "avoid_zero": self.avoid_zero,
             "is_gain": self.is_gain,
             **({"avoid_max": True} if self.avoid_max else {}),
@@ -190,6 +206,7 @@ class KnobSpec:
             min=config["min"],
             max=config["max"],
             step=config.get("step", DEFAULT_KNOB_STEP),
+            allowed_values=config.get("allowed_values"),
             default=config.get("default"),
             avoid_zero=config.get("avoid_zero", False),
             is_gain=config.get("is_gain", False),

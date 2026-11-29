@@ -15,6 +15,7 @@ def test_knob_options_follow_requested_order_and_labels(qapp):
         dialog.minimum,
         dialog.maximum,
         dialog.step,
+        dialog.custom_values,
         dialog.default,
         dialog.sampling_bias,
         dialog.gain,
@@ -33,7 +34,7 @@ def test_knob_options_follow_requested_order_and_labels(qapp):
     assert dialog.mute_at_max.text() == "Mute at maximum"
     assert "synthetic" in dialog.mute_at_min.toolTip()
     assert "synthetic" in dialog.mute_at_max.toolTip()
-    label = form.itemAt(4, QFormLayout.ItemRole.LabelRole).widget()
+    label = form.itemAt(5, QFormLayout.ItemRole.LabelRole).widget()
     assert label.text() == "Capture density"
     dialog.close()
 

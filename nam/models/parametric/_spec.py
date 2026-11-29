@@ -70,6 +70,7 @@ class ParamSpec:
 
     avoid_below: _Optional[float] = None
     avoid_above: _Optional[float] = None
+    allowed_values: _Optional[tuple[float, ...]] = None
 
     def __post_init__(self):
         if not self.name:
@@ -93,6 +94,7 @@ class ParamSpec:
             )
 
         if self.type == _CONTINUOUS:
+            object.__setattr__(self, "allowed_values", validate_allowed_values(self.allowed_values, self.min, self.max))
             if self.option_indices is not None:
                 raise ValueError("Continuous ParamSpec cannot define option_indices")
             if self.enum_names is not None:
@@ -117,6 +119,8 @@ class ParamSpec:
             object.__setattr__(self, "default", float(self.default))
             return
 
+        if self.allowed_values is not None:
+            raise ValueError("Switch parameters cannot define allowed_values")
         if self.step is not None:
             raise ValueError(f"Switch ParamSpec {self.name!r} cannot define step")
         if self.avoid_zero:
@@ -211,6 +215,9 @@ class ParamSpec:
             result["enum_names"] = None if self.enum_names is None else list(self.enum_names)
         return result
 
+    def to_capture_dict(self):
+        return {**self.to_dict(), **({"allowed_values": list(self.allowed_values)} if self.allowed_values is not None else {})}
+
     @classmethod
     def from_dict(cls, d: dict[str, _Any]) -> "ParamSpec":
         config = dict(d)
@@ -260,8 +267,35 @@ class ParamSpec:
             type=config.get("type", _CONTINUOUS),
             enum_names=enum_names,
             step=config.get("step"),
+            allowed_values=config.get("allowed_values"),
             avoid_zero=config.get("avoid_zero", False),
             index=config.get("index"),
             option_indices=option_indices,
         )
         return spec
+
+
+def validate_allowed_values(values, minimum, maximum):
+    if values is None:
+        return None
+    if isinstance(values, (str, bytes)):
+        raise ValueError("allowed_values must be a non-empty sequence of numbers")
+    try:
+        result = tuple(sorted(set(float(value) for value in values)))
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError("Invalid allowed_values") from error
+    if not result or any(not _math.isfinite(v) or not minimum <= v <= maximum for v in result):
+        raise ValueError("allowed_values must be finite, non-empty and within Min/Max")
+    return result
+
+
+def allowed_capture_values(spec):
+    """ParaNAM's historical avoid_zero means Avoid MINIMUM, including negative min."""
+    values = [v for v in spec.allowed_values
+              if not (spec.avoid_zero and v == spec.min)
+              and not (spec.avoid_max and v == spec.max)
+              and (spec.avoid_below is None or v >= spec.avoid_below)
+              and (spec.avoid_above is None or v <= spec.avoid_above)]
+    if not values:
+        raise ValueError(f"No usable capture positions for {spec.name!r}")
+    return values

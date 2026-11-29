@@ -268,6 +268,12 @@ def quantize_to_capture_grid(
     for i, spec in enumerate(specs):
         if spec.type == "switch":
             continue
+        if spec.allowed_values is not None:
+            from ._spec import allowed_capture_values
+            axis = _torch.tensor(allowed_capture_values(spec), dtype=quantized.dtype, device=quantized.device)
+            indices = (quantized[..., i, None] - axis).abs().argmin(dim=-1)
+            quantized[..., i] = axis[indices]
+            continue
         step = getattr(spec, "step", None)
         step = default_step if step is None else float(step)
         if not _math.isfinite(step) or step <= 0.0:

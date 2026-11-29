@@ -85,6 +85,9 @@ def _capture_grid_values(spec: _ParamSpec, default_step: float) -> list[float]:
     ``[min, max]``, so the reachable set is those in-range multiples plus the clamped
     endpoints.
     """
+    if spec.allowed_values is not None:
+        from ..models.parametric._spec import allowed_capture_values
+        return allowed_capture_values(spec)
     step = spec.step if spec.step is not None else default_step
     lo = _math.floor(spec.min / step)
     hi = _math.ceil(spec.max / step)

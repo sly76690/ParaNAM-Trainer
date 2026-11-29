@@ -1005,7 +1005,7 @@ class Workspace:
         )
 
     def training_capture_entries(self):
-        entries = self.project.entries
+        entries = [e for e in self.project.entries if self.project.capture_enabled(e)]
         if self.project.capture_type != "static":
             return [
                 e for e in entries
@@ -1035,6 +1035,11 @@ class Workspace:
         required = self.training_capture_entries()
         if not any(e.split == "train" for e in required):
             return False
+        from nam.capture.export import build_data_config
+        data = build_data_config(self.project)
+        if not data["train"] or not data["validation"]:
+            return False
+
         return all(
             e.status == "captured"
             and (self.directory / e.y_path).is_file()

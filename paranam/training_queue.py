@@ -112,7 +112,9 @@ def snapshot_workspace(workspace, root, *, editable=False):
     project.validation_input = freeze(project.validation_input, "input_validation.wav")
     synthetic_refs = {}
     for index, entry in enumerate(project.entries):
-        if entry.y_path and entry.status == "captured":
+        if entry.capture_input and project.capture_enabled(entry) and entry.status == "captured":
+            entry.capture_input = freeze(entry.capture_input, f"inputs/imported-{index:05d}.wav")
+        if entry.y_path and entry.status == "captured" and project.capture_enabled(entry):
             if entry.synthetic_mute:
                 source = entry.y_path
                 if source not in synthetic_refs:

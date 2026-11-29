@@ -87,6 +87,8 @@ from . import __version__
 from .audio_devices import capabilities
 from .calibration import OutputLevelEdit, LevelCalibrationDialog, gain_from_dbfs
 from .signals import asset_path
+from .sly_capture_ui import SlyCaptureActions
+from .capture_manager import capture_state
 from .queue_ui import QueueActions
 from .play_ui import PlayActions, HorizontalLevelMeter
 from .model_editor_ui import EditorActions
@@ -139,6 +141,7 @@ def duration(seconds):
 
 
 class WizardWindow(
+    SlyCaptureActions,
     UIPreferences,
     QueueActions,
     PlayActions,
@@ -437,6 +440,7 @@ class WizardWindow(
         self.open_button = button("Open project…", self.open_project_dialog)
         row.addWidget(self.new_button)
         row.addWidget(self.open_button)
+        row.addWidget(button("Import Existing Project", lambda: self._sly_import(new=True)))
         row.addStretch()
         self.open_project_folder_button = button(
             "Open project folder", self.open_selected_project_folder
@@ -1149,7 +1153,7 @@ class WizardWindow(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
         self.capture_table.setSelectionMode(
-            QAbstractItemView.SelectionMode.SingleSelection
+            QAbstractItemView.SelectionMode.ExtendedSelection
         )
         self.capture_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.capture_table.setItemDelegate(PreserveSelectionTextDelegate(self.capture_table))
@@ -1158,6 +1162,7 @@ class WizardWindow(
         self.capture_table.setMinimumHeight(260)
         self.capture_table.itemSelectionChanged.connect(self.select_capture)
         layout.addWidget(self.capture_table, 1)
+        self._sly_tools(layout)
         self.rig_ready.toggled.connect(self.update_enabled)
         self.rig_ready.toggled.connect(self._update_capture_blink)
 
@@ -3448,11 +3453,15 @@ class WizardWindow(
             return
         from .capture_order import order_captures
 
+        selected_paths = {e.y_path for e in self._sly_selection()}
         project = self.workspace.project
         self.volume_check_button.setVisible(
             project.output_gain_state.get("screen_decision") == "warning"
         )
         static = project.capture_type == "static"
+        for action in getattr(self, "_sly_parametric_buttons", []):
+            action.setVisible(not static)
+            action.setEnabled(not self.busy())
         for action in self.mark_capture_actions:
             action.setVisible(not static)
         self.scene.setVisible(not static)
@@ -3577,7 +3586,7 @@ class WizardWindow(
                 columns = [
                     "Volume" if entry.split == "gain" else entry.split.title(),
                     params,
-                    entry.status.title(),
+                    entry.status.title() if entry.synthetic_mute and project.capture_enabled(entry) else capture_state(entry).title(),
                     *(metrics := self._capture_metrics(entry)),
                 ]
                 mark = project.classification_for_entry(entry)
@@ -3652,6 +3661,12 @@ class WizardWindow(
                 )
             self.capture_table.blockSignals(True)
             self.capture_table.selectRow(row)
+            if selected_paths:
+                self.capture_table.clearSelection()
+                for selected_row, selected_entry in enumerate(entries):
+                    if selected_entry.y_path in selected_paths:
+                        for selected_col in range(self.capture_table.columnCount()):
+                            self.capture_table.item(selected_row, selected_col).setSelected(True)
             self.capture_table.blockSignals(False)
             self.select_capture()
         else:
@@ -3808,6 +3823,9 @@ class WizardWindow(
     def record(self):
         if not self.workspace or self.busy() or not self.rig_ready.isChecked():
             return
+        if len(self._sly_selection()) != 1:
+            self.notify_error(ValueError("Select exactly one capture to record"))
+            return
         row = self.capture_table.currentRow()
         if (0 <= row < len(self._capture_entries)
                 and self._capture_entries[row].synthetic_mute):
@@ -3870,18 +3888,13 @@ class WizardWindow(
                 group if static and any(e.validation_from_tail for e in group)
                 else [e for e in group if e.status != "captured"] or group
             )
-            if any(e.status == "captured" for e in captures):
-                backup = (
-                    self.workspace.directory
-                    / "history"
-                    / ("recapture-" + str(time.time_ns()))
-                )
-                for relative in (e.y_path for e in captures):
-                    source = self.workspace.directory / relative
-                    if source.exists():
-                        target = backup / relative
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(source, target)
+            from .capture_manager import CaptureManager
+            manager = CaptureManager(self.workspace)
+            if any(manager._recorded(e) for e in captures):
+                if not self._sly_confirm("Recapture", "Record new takes while preserving all previous audio and metadata?"):
+                    return
+                captures = manager.recapture([e.y_path for e in captures], confirmed=True)
+                entry = captures[0]
             self.remember_capture_calibration()
             session = self._get_session()
             self.capture_status.setText(

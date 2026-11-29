@@ -1,0 +1,101 @@
+# CHANGELOG SLY — ParaNAM Trainer
+
+## 0.8.6 — Portage applicatif SLY.1 / SLY.2 — 2026-11-29
+
+Base auditée : `5eaaf49333bd0d31e877d893546c4a2cf9c27e2e`, branche
+`sly/development`. Version applicative native conservée : `0.8.6`.
+Point d’entrée : `paranam.__main__:main` (`python -m paranam`).
+
+### Audit et choix de portage
+
+- L’ancien dossier `PNAM_TRAINER_SLY` contient le moteur et son GUI de capture.
+  Ses développements ne constituent pas l’interface de ParaNAM Trainer.
+- L’application complète utilise `paranam/wizard.py`, `Workspace`, ses recettes,
+  sa queue gelée et ses mécanismes natifs de récupération des JSON.
+- Les huit pages Projects, Plan, Capture, Train, Queue, Compare, Settings et
+  Model editor sont conservées. Les graphiques ESR et le contrôleur de queue
+  ne sont pas remplacés. Le moteur HyperA2 et les formats d’export restent natifs.
+- Le portage du prototype n’est pas une copie globale : ParaNAM dispose déjà
+  de switches, de validations issues du tail, de groupes Static, d’une calibration
+  de volume et de Mute synthétiques. Ces comportements restent prioritaires.
+
+### Grilles irrégulières
+
+- Ajout facultatif de `allowed_values` aux knobs, modèles de projet et paramètres
+  internes de capture ; saisie Custom Values dans le dialogue natif de contrôle.
+- Tri, déduplication et validation des valeurs finies dans Min/Max. Le défaut est
+  ramené à une valeur autorisée. Un champ vide conserve le comportement historique.
+- Quantification au plus proche, égalités vers la valeur inférieure. Planification,
+  capacités, coins et propositions AL utilisent cette même grille.
+- Le sens natif d’`avoid_zero` est préservé : Avoid MINIMUM, même lorsque ce minimum
+  est négatif. Les bornes Avoid et les règles natives restent appliquées.
+- Les endpoints utilisés par Mute ou Linear Volume doivent appartenir à la grille.
+- `ParamSpec.to_dict()` conserve le contrat PNAM/Sonulab. Les métadonnées de grille
+  ont un sérialiseur interne distinct pour la capture et Active Learning.
+
+### Capture Manager dans l’interface native
+
+- Commandes dans l’en-tête et le menu contextuel de la table Capture. Aucune
+  nouvelle page, aucun remplacement de diagramme, de navigation ou de graphique.
+- Ajout manuel ou par lot, édition des Pending non enregistrées, exclusion,
+  inclusion, Skip, Delete avec confirmation, Recapture et ouverture du WAV.
+- Les captures Static sont manipulées par groupes natifs : leurs signaux train
+  et validation ne sont pas dissociés lors d’une exclusion ou suppression.
+- Les statuts persistants du moteur restent Pending/Captured ; les exclusions et
+  erreurs du gestionnaire sont des métadonnées additionnelles. Le Mute synthétique
+  conserve son affichage natif Captured + tag Mute et son fonctionnement explicite.
+- Les paramètres d’une prise enregistrée sont verrouillés, y compris lorsqu’un
+  WAV brut subsiste. Recapture conserve l’ancienne prise et utilise un nouveau nom.
+- Delete retire les entrées, jamais les WAV. Les anciennes métadonnées restent
+  dans `unused_recordings` et dans `history/sly-*`.
+- Les configurations actives sont actualisées, sans modifier les jobs gelés ni
+  la queue. Les erreurs d’écriture restaurent les JSON antérieurs et la mémoire.
+
+### Import, fusion et enrichissement
+
+- Import Existing Project, Import Captures, Merge Projects, Extend Parameter Grid
+  et Generate Missing Captures sont intégrés aux commandes de l’application.
+- Inspection en lecture seule des projets natifs de schéma v1 et adaptation des
+  anciens états SLY du moteur, sans instancier Workspace sur les originaux.
+- Bilan avant écriture : prises compatibles, exclues/incompatibles, invalides,
+  doublons, Pending, sélection et combinaisons manquantes. Le bilan suit la sélection.
+- Vérification des signaux et fréquences par empreinte des échantillons décodés,
+  des niveaux historiques, du niveau de sortie pendant capture, des réglages
+  fixes, des références d’alignement et des courbes natives de volume.
+- Les métadonnées inconnues ne sont pas inventées. Un dialogue permet de fournir
+  explicitement des faits vérifiés, sans contredire des valeurs déjà enregistrées.
+  Sinon les prises peuvent être archivées mais restent hors du dataset.
+- Les entrées propres à chaque prise, les fenêtres signées natives et la latence
+  enregistrée sont conservées. Les données de projet et `data.json` contradictoires
+  sont signalées, les WAV silencieux/invalides ou en échec timing sont exclus.
+- Copie indépendante des WAV/JSON et conservation des métadonnées sources, y compris
+  des champs non exposés. Remappage des bruts, playbacks et manifestes disponibles.
+  Vérification des empreintes avant copie et avant publication.
+- Destination distincte et vide pour un nouvel import. Les originaux ne sont ni
+  modifiés, ni supprimés. Une fusion conserve les captures déjà présentes.
+- Les doublons de paramètres sont refusés entre train et validation lorsqu’un
+  contrôle neural continu existe. L’exception native des projets uniquement à
+  switches est conservée : mêmes positions sur deux signaux distincts autorisées.
+- Enrichissement des valeurs sans régénération du plan. Generate Missing propose
+  uniquement des combinaisons non utilisables actuellement et garde les splits.
+  L’énumération est bornée à 100 000 combinaisons ; au-delà, ajout manuel.
+
+### Préservation des entraînements et validation
+
+- Les snapshots de queue gèlent aussi les signaux propres aux prises importées.
+  Les captures exclues ne nécessitent pas de copier un WAV manquant.
+- La validation native issue du tail des Static reste une validation distincte.
+  Training Ready exige un dataset train et validation non vide.
+- Les recettes, HyperA2 Full + Lite, les options de switches PNAM, les graphiques
+  ESR, le contrôleur de queue et le runtime Sonulab ne sont pas remplacés.
+- Tests sur projets temporaires et WAV synthétiques, Qt hors écran avec audio
+  simulé. Les appels matériels, workers et entraînements réels sont interdits par
+  le harnais de validation. Les tests qui lancent un entraînement sont exclus.
+
+### Résultat de validation du portage
+
+- 508 tests réussis, zéro échec et zéro erreur, sous Python 3.12 ; Qt hors écran.
+- Harnais reproductible : `python tests/run_sly_validation.py --report-dir /tmp/paranam-sly-tests`.
+- Les tests lançant un entraînement réel sont volontairement exclus. Six avertissements
+  natifs concernent une API Qt dépréciée et des données de test sans préambule SNR.
+- Aucun lancement applicatif réel, aucune acquisition et aucun entraînement.

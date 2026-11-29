@@ -795,6 +795,8 @@ class ControlDialog(QDialog):
         self.step.setRange(0.001, 10000)
         self.step.setDecimals(3)
         self.maximum.setValue(10)
+        self.custom_values = QLineEdit()
+        self.custom_values.setPlaceholderText("6, 6.5, 7, 7.5, 8, 9, 10 (empty: use Step)")
         self.step.setValue(0.5)
         self.default.setValue(5)
         self.sampling_bias = QComboBox()
@@ -835,6 +837,7 @@ class ControlDialog(QDialog):
             ("Minimum", self.minimum),
             ("Maximum", self.maximum),
             ("Step", self.step),
+            ("Custom Values", self.custom_values),
             ("Default", self.default),
             ("Capture density", self.sampling_bias),
             ("", self.gain),
@@ -877,6 +880,7 @@ class ControlDialog(QDialog):
                 (self.default, control.default),
             ):
                 spin.setValue(value)
+            self.custom_values.setText("" if control.allowed_values is None else ", ".join(str(v) for v in control.allowed_values))
             self.gain.setChecked(control.is_gain)
             self.sampling_bias.setCurrentIndex(
                 self.sampling_bias.findData(control.sampling_bias)
@@ -959,6 +963,7 @@ class ControlDialog(QDialog):
                     self.default.value(),
                     self._legacy_avoid_zero,
                     self.gain.isChecked(),
+                    allowed_values=None if not self.custom_values.text().strip() else tuple(float(v.strip()) for v in self.custom_values.text().split(",")),
                     avoid_max=self._legacy_avoid_max,
                     sampling_bias=self.sampling_bias.currentData(),
                     clean_volume=self.clean_volume.isChecked(),
