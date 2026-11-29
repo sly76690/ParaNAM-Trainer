@@ -6,7 +6,10 @@ Une neuvième page **Virtual Reamp & Model Fusion** s'ajoute à l'application sa
 changer les indices des huit pages historiques. Elle reste indépendante du projet
 actuellement ouvert.
 
-1. **Select Source Project** : choisir le dossier original, lu uniquement.
+1. **Select Source Project** : choisir le dossier original, lu uniquement. Les
+   projets utilisent par défaut `~/Downloads/PNAM`, puis le dernier dossier de
+   projets choisi. L'ancienne racine `~/Documents/ParaNAM Trainer SLY` est exclue
+   de ces destinations par défaut ; elle reste utilisable pour bibliothèque/exports.
 2. **Select NAM Model** : ajouter une ou plusieurs étapes ; Move Up/Down définit
    l'ordre série. Choisir Full/Lite et les Input Gain / Output Gain en dB par étape.
 3. Pour un modèle paramétrique, renseigner **Fixed controls (JSON)** avec toutes
@@ -21,9 +24,10 @@ actuellement ouvert.
    **Generate Virtual Captures** produit les sorties et leurs checkpoints.
 7. **Create Derived Project** publie explicitement les métadonnées natives, conserve
    les entrées d'origine et inscrit le dataset dans la Capture Library centrale.
-8. Ouvrir ensuite ce projet via Projects/Open. Son entraînement HyperA2 s'effectue
-   manuellement par le parcours Train/Queue existant. La génération ne lance jamais
-   de job d'entraînement.
+8. Après **Create Derived Project**, le Trainer charge automatiquement le projet
+   et ouvre **Train**, une fois le worker terminé, sans régénérer le plan ni lancer
+   l'entraînement. La progression reste à 100 % après réussite. L'entraînement
+   HyperA2 reste une action manuelle du parcours Train/Queue existant.
 
 Le fichier `virtual-reamp-job.json` conserve la configuration, les empreintes,
 l'état et les reçus par prise. Les modèles utilisés sont archivés à l'identique dans
@@ -164,3 +168,19 @@ distribution locale existante. Aucun autre environnement n'a été modifié :
 Le harnais bloque périphériques, entraînements et workers réels ; les seuls workers
 Virtual Reamp testés appellent le DSP hors ligne. Qt est utilisé hors écran, sans
 lancer l'application réelle.
+
+## Correctif de workflow et projet existant
+
+Le projet `SLY_TriAxis_V1_Awake_Lead_V3_Virtual` a été copié et vérifié sous
+`~/Downloads/PNAM`. Ses 25 captures (20 Train, 5 Validation), paramètres, délais,
+entrées et modèles archivés ont été contrôlés contre les reçus et SHA-256 existants.
+Les références actives étaient déjà relatives : aucune réécriture n'était nécessaire.
+L'original sous Documents est conservé sans modification. Aucun réamping n'a été
+recalculé lors de cette migration ; le DSP était interdit par le script de contrôle.
+
+Le module `virtual_project_migration` réalise une copie vers une destination absente,
+valide les fichiers et références avant publication, puis contrôle le résultat final.
+Les chemins internes absolus sont rebasés quand nécessaire et les hashes de checkpoint
+actualisés ; les références historiques extérieures restent des provenances.
+Aucun projet existant n'est écrasé. Une migration contenant des instances d'entraînement
+figées doit utiliser leur parcours natif de déplacement dédié.

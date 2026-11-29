@@ -71,3 +71,95 @@ def test_preview_analysis_and_generation_workers_are_offline(window, native, tmp
     page.completed(dict(status="analyzed", clipping_warning=True))
     assert "Clipping warning" in page.status.text()
     assert "No training" in page.status.text()
+
+
+def test_project_picker_uses_pnam_and_remembers_work_directory(
+    window, tmp_path, monkeypatch
+):
+    from paranam import ui_preferences
+
+    window.settings.setValue("last_directory", str(Path.home() / "Documents"))
+    expected = Path.home() / "Downloads" / "PNAM"
+    assert Path(window.projects_directory()) == expected
+    source = tmp_path / "PNAM" / "Source"
+    source.mkdir(parents=True)
+    seen = []
+
+    def choose(parent, title, directory):
+        seen.append(directory)
+        return str(source)
+
+    monkeypatch.setattr(ui_preferences.QFileDialog, "getExistingDirectory", choose)
+    window.virtual_page.choose_source()
+    assert Path(seen[0]) == expected
+    assert (
+        Path(window.virtual_page.destination.text()) == source.parent / "Source_Virtual"
+    )
+    assert Path(window.projects_directory()) == source.parent
+    window.settings.sync()
+    from PySide6.QtCore import QSettings
+
+    restored = QSettings(window.settings.fileName(), QSettings.Format.IniFormat)
+    assert Path(restored.value("sly_projects_directory")) == source.parent
+
+
+def test_create_keeps_progress_and_opens_train_after_worker_finishes(
+    window, tmp_path, monkeypatch
+):
+    from paranam.virtual_reamp_ui import ReampWorker
+
+    page = window.virtual_page
+    page.source.setText(str(tmp_path / "source"))
+    page.destination.setText(str(tmp_path / "derived"))
+    page.add_stage(Stage(str(IDENTITY)))
+    opened = []
+
+    def opened_project(path, *, train=False):
+        assert not window.busy()
+        opened.append((path, train))
+        return True
+
+    monkeypatch.setattr(window, "open_project", opened_project)
+    monkeypatch.setattr(ReampWorker, "start", lambda self: None)
+    page.progress.setValue(100)
+    page.start("create")
+    assert page.progress.value() == 100
+    page.completed(dict(status="complete", destination=str(tmp_path / "derived")))
+    assert not opened
+    page.finished()
+    assert opened == [(tmp_path / "derived", True)]
+    assert page.progress.value() == 100
+    page.advance(0, "stale signal")
+    assert page.progress.value() == 100
+    page.failure("publication failed")
+    page.finished()
+    assert len(opened) == 1
+
+
+def test_open_derived_project_loads_train_without_plan_or_training(
+    window, workspace, monkeypatch
+):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("No plan regeneration or training is allowed")
+
+    monkeypatch.setattr(window, "apply_plan", forbidden)
+    assert window.open_project(workspace.directory, train=True)
+    assert window.workspace.directory == workspace.directory
+    assert window.pages.currentIndex() == 3
+
+
+def test_legacy_documents_projects_never_become_new_project_default(
+    window, monkeypatch
+):
+    legacy = Path.home() / "Documents" / "ParaNAM Trainer SLY" / "Projects"
+    is_dir = Path.is_dir
+    monkeypatch.setattr(
+        Path, "is_dir", lambda self: True if self == legacy else is_dir(self)
+    )
+    window.settings.setValue("sly_projects_directory", str(legacy))
+    assert Path(window.projects_directory()) == Path.home() / "Downloads" / "PNAM"
+    window.remember_project_directory(legacy / "Old_Virtual", project=True)
+    assert (
+        Path(window.settings.value("sly_projects_directory"))
+        == Path.home() / "Downloads" / "PNAM"
+    )

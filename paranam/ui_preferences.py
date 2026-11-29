@@ -36,6 +36,35 @@ class UIPreferences:
             )
         )
 
+    def projects_directory(self):
+        """Projects have their own remembered root, independent of model/export pickers."""
+        previous = self.settings.value("sly_projects_directory", "")
+        legacy_data = (Path.home() / "Documents" / "ParaNAM Trainer SLY").resolve()
+        if (
+            previous
+            and Path(previous).is_dir()
+            and not Path(previous).resolve().is_relative_to(legacy_data)
+        ):
+            return str(previous)
+        return str(Path.home() / "Downloads" / "PNAM")
+
+    def remember_project_directory(self, path, *, project=False):
+        if path:
+            directory = Path(path).resolve().parent if project else Path(path).resolve()
+            legacy_data = (Path.home() / "Documents" / "ParaNAM Trainer SLY").resolve()
+            project_root = (
+                Path.home() / "Downloads" / "PNAM"
+                if directory.is_relative_to(legacy_data)
+                else directory
+            )
+            self.settings.setValue("sly_projects_directory", str(project_root))
+            self.remember_directory(directory, is_directory=True)
+
+    def choose_project_directory(self, title, *, project=False):
+        path = QFileDialog.getExistingDirectory(self, title, self.projects_directory())
+        self.remember_project_directory(path, project=project)
+        return path
+
     def remember_directory(self, path, is_directory=False):
         if path:
             self.settings.setValue(

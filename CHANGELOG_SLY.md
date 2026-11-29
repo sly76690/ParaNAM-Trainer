@@ -2,6 +2,27 @@
 
 
 
+## Virtual Reamp — correctif de workflow — 2026-11-29
+
+- Projets natifs, imports et Virtual Reamp : défaut ~/Downloads/PNAM ; dossier de
+  projets mémorisé séparément des fichiers NAM/exports. L'ancienne racine Documents
+  est exclue des nouveaux défauts, même après sélection d'une source historique.
+- Create Derived Project : chargement automatique dans le Trainer sur Train après
+  fin du worker ; aucun entraînement ni régénération implicite du plan.
+- Progression maintenue à 100 % après réussite, y compris publication du projet ;
+  signaux tardifs ignorés après la fin d'une opération réussie.
+- Migration vérifiée du projet Awake Lead V3 Virtual vers Downloads/PNAM : 25 prises,
+  20 Train et 5 Validation, WAV et métadonnées intacts ; original intégral conservé.
+  Références actives déjà relatives, aucune réécriture réelle nécessaire.
+- Migration par copie avec vérification SHA-256, rebasage des références absolues
+  si nécessaire, contrôle des checkpoints et refus de tout écrasement. Aucun DSP.
+- Préférences réelles sauvegardées puis répertoire PNAM mémorisé ; copie validée
+  ajoutée aux récents sans retirer les entrées existantes. Bibliothèque actualisée
+  avec la nouvelle localisation, sans supprimer les références de l'original.
+- Validation : 550 tests réussis, zéro échec et zéro erreur (58,51 s), neuf
+  avertissements natifs Python/Qt/SNR. Aucun réamping du projet réel recalculé,
+  aucune acquisition, aucun entraînement, aucune suppression ni nouvel environnement.
+
 ## Virtual Reamp & Model Fusion — 2026-11-29
 
 - Phase 1 : moteur NAM hors ligne sur NativeModel/playback-runtime. Chargement

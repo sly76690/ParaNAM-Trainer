@@ -1,5 +1,18 @@
 # ParaNAM Trainer SLY — état du développement
 
+## Dernier correctif : workflow Virtual Reamp — 2026-11-29
+
+- Répertoire de projets par défaut : ~/Downloads/PNAM ; mémoire dédiée persistante.
+- Create Derived Project charge automatiquement la copie sur Train, sans refaire
+  le plan ni démarrer d'entraînement ; progression finale maintenue à 100 %.
+- Projet réel Awake Lead V3 Virtual migré par copie validée : 25 prises (20/5),
+  39 fichiers originaux intacts, toutes les empreintes WAV conservées ; aucun DSP.
+- Copie prête à entraîner ; plan inchangé. Original sous Documents conservé.
+- 550 tests réussis (543 antérieurs + 7 nouveaux), zéro échec/erreur, code final 0 ;
+  durée 58,51 s. Les tests DSP historiques emploient uniquement des fixtures
+  synthétiques, jamais les WAV du projet réel migré.
+- Aucun nouvel environnement, capture, entraînement ni suppression de données.
+
 ## Virtual Reamp
 
 - Phase 1 validée : 6 tests d'inférence native hors ligne, Full/Lite et blocs.

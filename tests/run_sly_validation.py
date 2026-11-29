@@ -24,6 +24,7 @@ files = [
     "tests/paranam/test_virtual_reamp.py",
     "tests/paranam/test_virtual_dataset.py",
     "tests/paranam/test_virtual_reamp_ui.py",
+    "tests/paranam/test_virtual_project_migration.py",
 ]
 files += [
     "tests/capture/" + f + ".py"

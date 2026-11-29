@@ -243,33 +243,43 @@ class VirtualReampPage(QWidget):
         self.report.setReadOnly(True)
         layout.addWidget(self.report)
         self.create_ready = False
+        self._operation = None
+        self._pending_project = None
+        self._successful = False
         self.actions["create"].setEnabled(False)
 
     def running(self):
         return self.worker is not None
 
     def choose_source(self):
-        path = QFileDialog.getExistingDirectory(
-            self, "Select Source Project (read-only)"
+        path = self.owner.choose_project_directory(
+            "Select Source Project (read-only)", project=True
         )
         if path:
             self.source.setText(path)
             self.destination.setText(
-                str(default_data_root() / "Projects" / (Path(path).name + "_Virtual"))
+                str(
+                    Path(self.owner.projects_directory())
+                    / (Path(path).name + "_Virtual")
+                )
             )
 
     def choose_destination(self):
-        path = QFileDialog.getExistingDirectory(
-            self, "Choose empty or resumable derived destination"
+        path = self.owner.choose_project_directory(
+            "Choose empty or resumable derived destination", project=True
         )
         if path:
             self.destination.setText(path)
 
     def choose_model(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select NAM Model", "", "NAM / PNAM (*.nam *.pnam)"
+            self,
+            "Select NAM Model",
+            self.owner.dialog_directory(self.owner.projects_directory()),
+            "NAM / PNAM (*.nam *.pnam)",
         )
         if path:
+            self.owner.remember_directory(path)
             self.add_stage(Stage(path))
 
     def add_stage(self, stage):
@@ -335,6 +345,9 @@ class VirtualReampPage(QWidget):
                 and not self.destination.text().strip()
             ):
                 raise ValueError("Choose a separate derived destination")
+            self._operation = operation
+            self._pending_project = None
+            self._successful = False
             self.worker = ReampWorker(
                 operation,
                 self.source.text(),
@@ -352,7 +365,7 @@ class VirtualReampPage(QWidget):
             for field in (self.chain, self.source, self.destination, self.model_button):
                 field.setEnabled(False)
             self.cancel_button.setEnabled(True)
-            self.progress.setValue(0)
+            self.progress.setValue(100 if operation == "create" else 0)
             self.status.setText("Offline processing…")
             self.owner.update_enabled()
             self.worker.start()
@@ -361,10 +374,24 @@ class VirtualReampPage(QWidget):
             self.finished()
 
     def advance(self, value, message):
-        self.progress.setValue(round(value * 100))
+        if self._successful:
+            return
+        self.progress.setValue(max(0, min(100, round(value * 100))))
         self.status.setText(message)
 
     def completed(self, result):
+        self._successful = result["status"] in (
+            "rendered",
+            "complete",
+            "preview",
+            "analyzed",
+        )
+        if self._successful:
+            self.progress.setValue(100)
+        if result["status"] in ("rendered", "complete") and result.get("destination"):
+            self.owner.remember_project_directory(result["destination"], project=True)
+        if result["status"] == "complete" and self._operation == "create":
+            self._pending_project = result.get("destination") or self.destination.text()
         self.create_ready = result["status"] in ("rendered", "complete")
         self.report.setPlainText(json.dumps(result, indent=2, ensure_ascii=False))
         clipped = result.get("clipping_warning") or result.get("clipped", 0)
@@ -379,6 +406,8 @@ class VirtualReampPage(QWidget):
         )
 
     def failure(self, message):
+        self._successful = False
+        self._pending_project = None
         self.create_ready = False
         self.status.setText(message)
         self.report.setPlainText(message)
@@ -394,6 +423,11 @@ class VirtualReampPage(QWidget):
         for action in self.edit_actions:
             action.setEnabled(True)
         self.owner.update_enabled()
+        if self._successful:
+            self.progress.setValue(100)
+        destination, self._pending_project = self._pending_project, None
+        if destination:
+            self.owner.open_project(Path(destination), train=True)
 
     def cancel(self):
         if self.worker:

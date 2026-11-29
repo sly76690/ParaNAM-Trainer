@@ -1915,11 +1915,11 @@ class WizardWindow(
     def notify_error(self, error):
         QMessageBox.warning(self, "ParaNAM Trainer", str(error))
 
-    def navigate(self, index):
+    def navigate(self, index, *, preserve_plan=False):
         if index in (1, 2, 3) and not self.workspace:
             self.notify_error("Create or open a project first.")
             return
-        if index in (2, 3) and not self.busy():
+        if index in (2, 3) and not self.busy() and not preserve_plan:
             try:
                 if self.workspace.plan_changed() and not self.apply_plan():
                     return
@@ -2016,10 +2016,7 @@ class WizardWindow(
         name, accepted = QInputDialog.getText(self, "New project", "Project name:")
         if not accepted or not name.strip():
             return
-        documents = QStandardPaths.writableLocation(
-            QStandardPaths.StandardLocation.DocumentsLocation
-        )
-        parent = self.choose_directory("Choose where to save the project", documents)
+        parent = self.choose_project_directory("Choose where to save the project")
         if not parent:
             return
         safe_name = re.sub(r"[^\w .-]", "_", name).strip(" .") or "ParaNAM Project"
@@ -2032,21 +2029,27 @@ class WizardWindow(
             self.notify_error(error)
 
     def open_project_dialog(self):
-        path = self.choose_directory("Open ParaNAM or NAM capture project")
+        path = self.choose_project_directory("Open ParaNAM or NAM capture project", project=True)
         if path:
             self.open_project(Path(path))
 
-    def open_project(self, directory):
+    def open_project(self, directory, *, train=False):
         if self.busy():
             return
         try:
             with foreground_operation(self, immediate=True):
                 workspace = run_calculation(self, lambda: Workspace(directory))
                 self._attach(workspace, use_last_setup=True)
-                self.navigate(1)
+                self.remember_project_directory(directory, project=True)
+                if train:
+                    self.navigate(3, preserve_plan=True)
+                else:
+                    self.navigate(1)
                 self.refresh_training()
+                return True
         except Exception as error:
             self.notify_error(error)
+            return False
 
     def _attach(self, workspace, use_last_setup=False, *, register_recent=True):
         self.close_audio()

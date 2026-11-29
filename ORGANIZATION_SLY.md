@@ -32,11 +32,17 @@ Racine : `~/Documents/ParaNAM Trainer SLY` ; surcharge CLI possible avec
 | `Archives` | Sauvegardes vérifiées, manifestes d'intégrité et bilan de centralisation |
 | `CaptureLibrary/index.json` | Catalogue de provenance et références SHA-256 vers les WAV existants |
 | `CaptureLibrary/selections` | Sélections réutilisables de captures, sans copie audio |
-| `Projects` | Emplacement réservé aux futurs projets ; aucun ancien projet déplacé |
+| `Projects` | Ancienne destination historique, conservée ; plus utilisée par défaut |
 | `Exports/NAM` | Exports NAM centralisés par empreinte de contenu |
 | `Exports/PNAM` | Exports PNAM centralisés par empreinte de contenu |
 
 Les projets actuels sous `~/Downloads/PNAM` restent à leur emplacement d'origine.
+**Tous les nouveaux projets, y compris Virtual Reamp, proposent désormais
+`~/Downloads/PNAM`**, puis mémorisent le dernier dossier de projets choisi. Les
+sélecteurs de modèles/exports ne modifient pas ce choix dédié. L'ancienne racine
+Documents ne redevient pas une destination par défaut après sélection d'une source
+historique. Le premier projet dérivé Virtual a été copié et validé dans Downloads/PNAM,
+avec conservation intégrale de l'original sous Documents.
 Leurs WAV, JSON, fichiers de queue et modèles n'ont reçu aucune écriture. La première
 indexation concerne Awake Lead V3 : **25 références, zéro WAV copié**. Les huit fichiers
 NAM/PNAM trouvés sous `~/Downloads/PNAM` représentent sept contenus distincts ; les

@@ -496,8 +496,8 @@ class SlyCaptureActions:
             new = True
         sources = []
         while True:
-            directory = QFileDialog.getExistingDirectory(
-                self, "Choose original project (read-only)"
+            directory = self.choose_project_directory(
+                "Choose original project (read-only)", project=True
             )
             if not directory:
                 return
@@ -562,8 +562,8 @@ class SlyCaptureActions:
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
             destination = (
-                QFileDialog.getExistingDirectory(
-                    self, "Choose separate empty destination"
+                self.choose_project_directory(
+                    "Choose separate empty destination", project=True
                 )
                 if new
                 else self.workspace.directory
