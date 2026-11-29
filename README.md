@@ -1,3 +1,9 @@
+# ParaNAM Trainer SLY — 0.8.6-SLY.2.2
+
+Développement actif : `PARANAM_TRAINER_SLY`. Environnement canonique : `.venv`.
+Organisation, bibliothèque de captures et archives : [ORGANIZATION_SLY.md](ORGANIZATION_SLY.md).
+Changements : [CHANGELOG_SLY.md](CHANGELOG_SLY.md).
+
 # ParaNAM Trainer
 
 Capture your gear, train a model, and compare it with the real rig in one desktop app.

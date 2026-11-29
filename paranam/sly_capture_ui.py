@@ -231,52 +231,6 @@ class ImportFactsDialog(QDialog):
         return result
 
 
-class CaptureHeaderTools(QWidget):
-    """Compact actions in the table header; preserves the native page geometry."""
-
-    def __init__(self, owner):
-        header = owner.capture_table.horizontalHeader()
-        super().__init__(header)
-        self.header = header
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 2, 0)
-        row.setSpacing(2)
-        self.add = QPushButton("+")
-        self.add.setAccessibleName("Add Capture")
-        self.add.setToolTip("Add Capture")
-        self.add.clicked.connect(owner._sly_add)
-        self.menu_button = QPushButton("⋮")
-        self.menu_button.setAccessibleName("Capture Manager")
-        self.menu_button.setToolTip(
-            "Capture Manager — import, merge, extend grid and manage selected captures"
-        )
-        self.menu_button.clicked.connect(
-            lambda: owner._sly_menu(
-                position=self.mapToGlobal(self.rect().bottomRight())
-            )
-        )
-        for button in (self.add, self.menu_button):
-            button.setFixedSize(26, 22)
-            button.setStyleSheet("padding: 0; border-radius: 4px;")
-            row.addWidget(button)
-        self.setFixedSize(58, 24)
-        header.installEventFilter(self)
-        self.reposition()
-        self.show()
-
-    def reposition(self):
-        self.move(
-            max(0, self.header.width() - self.width()),
-            max(0, (self.header.height() - self.height()) // 2),
-        )
-        self.raise_()
-
-    def eventFilter(self, watched, event):
-        if event.type() == QEvent.Type.Resize:
-            self.reposition()
-        return False
-
-
 class SlyCaptureActions:
     def _sly_confirm(self, title, message):
         return (
@@ -309,11 +263,83 @@ class SlyCaptureActions:
             self.notify_error(error)
             return False
 
+    def update_enabled(self, *args):
+        super().update_enabled(*args)
+        if not hasattr(self, "sly_toolbar"):
+            return
+        ready = self.workspace is not None and not self.busy()
+        self.sly_toolbar.setEnabled(not self.busy())
+        selected = ready and bool(self._sly_selection())
+        for name, action in self.sly_capture_buttons.items():
+            action.setEnabled(
+                ready
+                if name not in ("Import", "Recapture", "Exclude", "Include", "Delete")
+                else not self.busy() if name == "Import" else selected
+            )
+        for action in self._sly_parametric_buttons:
+            action.setEnabled(
+                ready and self.workspace.project.capture_type == "parametric"
+            )
+
     def _sly_tools(self, layout):
-        self._sly_header_tools = CaptureHeaderTools(self)
-        self._sly_parametric_buttons = [self._sly_header_tools.add]
+        self.sly_toolbar = QWidget()
+        self.sly_toolbar.setAccessibleName("Capture Manager")
+        row = QHBoxLayout(self.sly_toolbar)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.sly_capture_buttons = {}
+        for title, callback in (
+            ("Add Capture", self._sly_add),
+            ("Extend Grid", self._sly_grid),
+            ("Generate Missing", self._sly_missing),
+            ("Import", lambda: self._sly_import(new=True)),
+            ("Recapture", self._sly_recapture),
+            ("Exclude", lambda: self._sly_state("excluded")),
+            ("Include", lambda: self._sly_state("included")),
+            ("Delete", self._sly_delete),
+        ):
+            action = QPushButton(title)
+            action.setAccessibleName(title)
+            action.clicked.connect(callback)
+            row.addWidget(action)
+            self.sly_capture_buttons[title] = action
+        row.addStretch()
+        self._sly_parametric_buttons = [
+            self.sly_capture_buttons[name]
+            for name in ("Add Capture", "Extend Grid", "Generate Missing")
+        ]
+        self.sly_capture_counts = QLabel(
+            "Open a project to view existing and missing captures."
+        )
+        self.sly_capture_counts.setObjectName("muted")
+        index = layout.indexOf(self.capture_table)
+        layout.insertWidget(index, self.sly_toolbar)
+        layout.insertWidget(index + 1, self.sly_capture_counts)
         self.capture_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.capture_table.customContextMenuRequested.connect(self._sly_context)
+        self.capture_table.itemSelectionChanged.connect(self.update_enabled)
+
+    def _sly_refresh_counts(self):
+        entries = self.workspace.project.entries
+        captured = sum(e.status == "captured" for e in entries)
+        pending = sum(e.status == "pending" for e in entries)
+        extra = "—"
+        if self.workspace.project.capture_type == "parametric":
+            try:
+                extra = str(
+                    sum(
+                        r["action"] != "pending"
+                        for r in CaptureManager(self.workspace).missing()
+                    )
+                )
+            except ValueError:
+                extra = "manual selection"
+        self.sly_capture_counts.setText(
+            f"Existing: {captured} recorded · Pending: {pending} · Additional combinations: {extra}"
+        )
+        self.sly_capture_counts.setToolTip(
+            "Existing recordings are retained. Pending combinations are already planned. "
+            "Generate Missing adds only selected additional combinations, retaining validation splits."
+        )
 
     def _sly_context(self, point):
         index = self.capture_table.indexAt(point)
@@ -551,11 +577,7 @@ class SlyCaptureActions:
                 confirmed=True,
             )
             if new:
-                QMessageBox.information(
-                    self,
-                    "Copy created",
-                    f"Project imported to {destination}. Use Open project to open the copy; originals were not modified.",
-                )
+                self.open_project(Path(destination))
             else:
                 self.refresh_captures()
                 self.update_enabled()

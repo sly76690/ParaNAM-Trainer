@@ -265,7 +265,8 @@ def main():
 
     app = QApplication(sys.argv)
     app.setOrganizationName("DLC86")
-    app.setApplicationName("ParaNAM Trainer")
+    from . import APP_NAME, DISPLAY_VERSION
+    app.setApplicationName(APP_NAME)
     from .signals import asset_path
 
     # Match the icon embedded in the Win32 launcher; retain the bundled
@@ -283,7 +284,7 @@ def main():
     pixmap.fill(QColor("#1b1b1b"))
     splash = QSplashScreen(pixmap)
     splash.showMessage(
-        "ParaNAM Trainer\nLoading the capture and training engines…",
+        f"{APP_NAME} {DISPLAY_VERSION}\nLoading the capture and training engines…",
         Qt.AlignmentFlag.AlignCenter,
         QColor("#bf0000"),
     )

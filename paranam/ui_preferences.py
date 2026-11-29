@@ -58,10 +58,15 @@ class UIPreferences:
 
     def choose_save_file(self, title, default, file_filter):
         default = Path(default)
+        directory = self.dialog_directory(default.parent)
+        if title.startswith("Export") and default.suffix.lower() in (".nam", ".pnam"):
+            from .sly_library import default_data_root
+
+            directory = default_data_root() / "Exports" / default.suffix[1:].upper()
         path, selected = QFileDialog.getSaveFileName(
             self,
             title,
-            str(Path(self.dialog_directory(default.parent)) / default.name),
+            str(Path(directory) / default.name),
             file_filter,
         )
         self.remember_directory(path)

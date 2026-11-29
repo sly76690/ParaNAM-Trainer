@@ -1,6 +1,36 @@
 # CHANGELOG SLY — ParaNAM Trainer
 
 
+
+## 0.8.6-SLY.2.2 — UX visible et centralisation — 2026-11-29
+
+- Remplacement des boutons miniatures d'en-tête par une barre visible au-dessus de
+  la table : Add Capture, Extend Grid, Generate Missing, Import, Recapture, Exclude,
+  Include et Delete. Menu contextuel avancé conservé ; sélection multiple inchangée.
+- Compteurs des acquisitions existantes, Pending et combinaisons complémentaires.
+  Actions adaptées à la sélection, au type de projet et à l'état occupé.
+- Ouverture automatique de la nouvelle copie après import réussi.
+- Custom Values directement dans les Control Settings du Plan ; enrichissement
+  d'un plan peuplé sans régénération ni perte de captures/valeurs précédentes.
+- Titre ParaNAM Trainer SLY 0.8.6-SLY.2.2 ; version Python 0.8.6+sly.2.2.
+- Dépôt actif unique PARANAM_TRAINER_SLY ; environnement canonique .venv Python 3.12
+  avec dépendances Conda existantes en lecture seule. Aucun Conda existant modifié.
+- Ancien dépôt sauvegardé intégralement dans une archive vérifiée (395 fichiers),
+  conservé sur place comme historique. Audit des 162 chemins Python communs,
+  dont 124 identiques, et matrice des fonctionnalités portées.
+- Espace séparé ~/Documents/ParaNAM Trainer SLY : Archives, CaptureLibrary,
+  Projects (futurs projets), Exports/NAM et Exports/PNAM. Aucun projet existant déplacé.
+- Catalogue de références SHA-256 avec provenance, sélections partagées et résolution
+  vérifiant l'intégrité. Awake Lead V3 indexé : 25 captures, zéro WAV copié.
+- Huit exports existants centralisés en sept contenus distincts, sans réécriture du
+  format ni modification des originaux. Les snapshots et exports des jobs restent natifs.
+- Références partagées préparées comme recettes : l'utilisation transparente dans
+  un projet natif entraînable reste une migration future ; imports actuels sûrs conservés.
+- Validation : 522 tests réussis (514 précédents + 8 nouveaux), zéro échec et
+  zéro erreur ; six avertissements natifs Qt/SNR. Aucun audio réel ni entraînement.
+- Organisation et commandes documentées dans ORGANIZATION_SLY.md ; nouvelles
+  non-régressions UX, conservation du plan et intégrité/déduplication de bibliothèque.
+
 ## 0.8.6-SLY.2.1 — Import historique non bloquant — 2026-11-29
 
 - Correction : les calibrations, réglages fixes et références d'alignement absents

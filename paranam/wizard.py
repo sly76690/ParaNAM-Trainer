@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QStackedWidget,
     QScrollArea,
+    QSizePolicy,
     QComboBox,
     QSpinBox,
     QCheckBox,
@@ -160,7 +161,8 @@ class WizardWindow(
         self._value_wheel_guard = ValueWheelGuard(self)
         QApplication.instance().installEventFilter(self._value_wheel_guard)
         load_font()
-        self.setWindowTitle("ParaNAM Trainer")
+        from . import APP_NAME, DISPLAY_VERSION
+        self.setWindowTitle(f"{APP_NAME} {DISPLAY_VERSION}")
         self.setStyleSheet(
             THEME.replace(
                 "CHECKMARK_URL", asset_path("checkmark.svg").as_posix()
@@ -799,6 +801,9 @@ class WizardWindow(
             field.setDecimals(3)
         self.control_step.setRange(0.001, 10000)
         self.control_step.setDecimals(3)
+        self.control_custom_values = QLineEdit()
+        self.control_custom_values.setPlaceholderText("6, 6.5, 7, 7.5, 8, 9, 10 (empty: use Step)")
+        self.control_custom_values.setToolTip("Extend the allowed grid while retaining existing recordings and their plan.")
         self.control_bias = QComboBox()
         self.control_bias.addItem("Uniform range", "linear")
         self.control_bias.addItem("Lower-half density", "lower")
@@ -809,7 +814,7 @@ class WizardWindow(
         self.control_mute_max = QCheckBox("Mute at maximum")
         for mute in (self.control_mute_min, self.control_mute_max):
             mute.setToolTip("Teach the neural model to output silence at this endpoint without recording the muted position or changing the exported model format.")
-        for caption, field in (("Minimum", self.control_min), ("Maximum", self.control_max), ("Step", self.control_step), ("Default", self.control_default), ("Capture density", self.control_bias), ("", self.control_gain), ("", self.control_clean_volume), ("", self.control_mute_min), ("", self.control_mute_max)):
+        for caption, field in (("Minimum", self.control_min), ("Maximum", self.control_max), ("Step", self.control_step), ("Custom Values", self.control_custom_values), ("Default", self.control_default), ("Capture density", self.control_bias), ("", self.control_gain), ("", self.control_clean_volume), ("", self.control_mute_min), ("", self.control_mute_max)):
             knob_form.addRow(caption, field)
         switch_page = QWidget()
         switch_layout = QVBoxLayout(switch_page)
@@ -852,7 +857,7 @@ class WizardWindow(
         self.control_gain.toggled.connect(
             lambda checked: self.control_clean_volume.setEnabled(not checked)
         )
-        for field in (self.control_name, self.control_min, self.control_max, self.control_step, self.control_default):
+        for field in (self.control_name, self.control_min, self.control_max, self.control_step, self.control_default, self.control_custom_values):
             field.editingFinished.connect(self.save_control)
         for field in (self.control_kind, self.control_bias, self.switch_mode, self.switch_default):
             field.currentIndexChanged.connect(self.save_control)
@@ -1159,7 +1164,8 @@ class WizardWindow(
         self.capture_table.setItemDelegate(PreserveSelectionTextDelegate(self.capture_table))
         # Leave enough vertical slack for the table to grow smoothly when the
         # window is resized, even with the capture classification controls.
-        self.capture_table.setMinimumHeight(260)
+        self.capture_table.setMinimumHeight(140)
+        self.capture_table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         self.capture_table.itemSelectionChanged.connect(self.select_capture)
         layout.addWidget(self.capture_table, 1)
         self._sly_tools(layout)
@@ -2667,6 +2673,7 @@ class WizardWindow(
             self.control_min,
             self.control_max,
             self.control_step,
+            self.control_custom_values,
             self.control_default,
             self.control_bias,
             self.switch_mode,
@@ -2696,6 +2703,7 @@ class WizardWindow(
                 (self.control_default, knob.default),
             ):
                 widget.setValue(value)
+            self.control_custom_values.setText("" if knob.allowed_values is None else ", ".join(f"{v:g}" for v in knob.allowed_values))
             self.control_bias.setCurrentIndex(self.control_bias.findData(knob.sampling_bias))
             self.control_gain.setChecked(knob.is_gain)
             self.control_clean_volume.setChecked(knob.clean_volume)
@@ -2826,10 +2834,23 @@ class WizardWindow(
                     clean_volume=self.control_clean_volume.isChecked(),
                     mute_at_min=self.control_mute_min.isChecked(),
                     mute_at_max=self.control_mute_max.isChecked(),
+                    allowed_values=None if not self.control_custom_values.text().strip() else
+                        tuple(float(v.strip()) for v in self.control_custom_values.text().split(",")),
                 )
             after = control.to_dict()
             self.control_error.hide()
             if after == previous:
+                return
+            if (isinstance(control, KnobSpec) and self.workspace.project.entries
+                and {k:v for k,v in previous.items() if k not in ("allowed_values", "default")}
+                    == {k:v for k,v in after.items() if k not in ("allowed_values", "default")}
+                and previous.get("allowed_values") != after.get("allowed_values")):
+                from nam.capture.planner import _capture_grid_values
+                from .capture_manager import CaptureManager
+                values = list(control.allowed_values) if control.allowed_values is not None else _capture_grid_values(control.to_param_spec(), control.step)
+                CaptureManager(self.workspace).extend_grid(control.name, values)
+                self.refresh_controls(refresh_recommendation=False)
+                self.refresh_captures()
                 return
             candidate = list(self.workspace.draft_controls)
             candidate[index] = after
@@ -3676,6 +3697,7 @@ class WizardWindow(
             self.scene.stop_blink()
             for action in self.mark_capture_actions:
                 action.setEnabled(False)
+        self._sly_refresh_counts()
         self.update_enabled()
 
     def _update_capture_blink(self, *_):

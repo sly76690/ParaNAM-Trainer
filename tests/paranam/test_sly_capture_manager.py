@@ -344,8 +344,17 @@ def test_native_wizard_keeps_pages_esr_and_queue_and_adds_manager(window, native
     window._attach(native)
     assert window.pages.count() == 8
     assert window.queue_controller is not None
-    labels = {b.accessibleName() for b in window.findChildren(QPushButton)}
-    assert {"Add Capture", "Capture Manager"} <= labels
+    labels = {b.text() for b in window.sly_toolbar.findChildren(QPushButton)}
+    assert {
+        "Add Capture",
+        "Extend Grid",
+        "Generate Missing",
+        "Import",
+        "Recapture",
+        "Exclude",
+        "Include",
+        "Delete",
+    } == labels
     assert callable(window._sly_missing)
     assert window.scene is not None
 
@@ -668,3 +677,104 @@ def test_complete_import_keeps_invalid_audio_but_blocks_dataset(native, tmp_path
     assert (imported.directory / imported.project.entries[0].y_path).is_file()
     assert imported.project.entries[0].status == "captured"
     assert not imported.project.captured_entries()
+
+
+def test_visible_sly_toolbar_counts_and_plan_grid_preserve_entries(
+    window, native, monkeypatch
+):
+    def unexpected_error(message):
+        raise AssertionError(str(message))
+
+    monkeypatch.setattr(window, "notify_error", unexpected_error)
+    entry = recorded(native)
+    original = [e.model_dump() for e in native.project.entries]
+    window._attach(native)
+    window.navigate(1)
+    window.select_control(0)
+    assert not window.control_custom_values.isHidden()
+    assert "6.5" in window.control_custom_values.text()
+    window.control_custom_values.setText("6, 6.25, 7, 8, 9, 10")
+    window.save_control()
+    assert 6.25 in native.project.control_specs()[0].allowed_values
+    assert 7.5 in native.project.control_specs()[0].allowed_values
+    assert [e.model_dump() for e in native.project.entries] == original
+    assert "Existing: 1 recorded" in window.sly_capture_counts.text()
+    assert "Additional combinations:" in window.sly_capture_counts.text()
+    assert window.windowTitle() == "ParaNAM Trainer SLY 0.8.6-SLY.2.2"
+    window.pages.setCurrentIndex(2)
+    assert not window.sly_toolbar.isHidden()
+    assert window.capture_table.parentWidget().layout().indexOf(
+        window.sly_toolbar
+    ) < window.capture_table.parentWidget().layout().indexOf(window.capture_table)
+    window.capture_table.selectRow(0)
+    window.update_enabled()
+    assert window.sly_capture_buttons["Recapture"].isEnabled()
+    window.capture_table.clearSelection()
+    assert not window.sly_capture_buttons["Delete"].isEnabled()
+
+
+def test_successful_import_opens_its_new_copy(window, native, tmp_path, monkeypatch):
+    from paranam import sly_capture_ui
+    from PySide6.QtWidgets import QDialog
+
+    recorded(native)
+    destination = tmp_path / "auto-open-copy"
+    paths = iter([str(native.directory), str(destination)])
+    monkeypatch.setattr(
+        sly_capture_ui.QFileDialog, "getExistingDirectory", lambda *a: next(paths)
+    )
+
+    class ReviewDialog:
+        def __init__(self, rows, *args):
+            self.rows = rows
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def selected(self):
+            return [row for row in self.rows if row["checked"]]
+
+    monkeypatch.setattr(sly_capture_ui, "CaptureReviewDialog", ReviewDialog)
+    opened = []
+    monkeypatch.setattr(window, "open_project", lambda path: opened.append(path))
+    window._sly_import(new=True)
+    assert opened == [destination]
+    assert (destination / "capture_project.json").is_file()
+
+
+def test_plan_grid_enrichment_does_not_request_regeneration(
+    window, workspace, monkeypatch
+):
+    window._attach(workspace)
+    assert not workspace.plan_changed()
+    original = [entry.model_dump() for entry in workspace.project.entries]
+    window.select_control(0)
+    window.control_custom_values.setText("0, 0.25, 5, 10")
+    window.save_control()
+    assert 0.25 in workspace.project.control_specs()[0].allowed_values
+    assert [entry.model_dump() for entry in workspace.project.entries] == original
+    assert not workspace.plan_changed()
+
+    def forbidden_plan():
+        raise AssertionError("Grid extension must not regenerate the existing plan")
+
+    monkeypatch.setattr(window, "apply_plan", forbidden_plan)
+    window.navigate(2)
+    assert window.pages.currentIndex() == 2
+
+
+def test_native_export_picker_defaults_to_central_folder(window, tmp_path, monkeypatch):
+    from paranam import ui_preferences
+
+    root = tmp_path / "central"
+    monkeypatch.setenv("PARANAM_SLY_DATA_ROOT", str(root))
+    defaults = []
+    monkeypatch.setattr(
+        ui_preferences.QFileDialog,
+        "getSaveFileName",
+        lambda parent, title, default, filter: (defaults.append(default) or ("", "")),
+    )
+    window.choose_save_file("Export best PNAM", tmp_path / "job" / "Lead.pnam", "PNAM")
+    assert Path(defaults[-1]) == root / "Exports" / "PNAM" / "Lead.pnam"
+    window.choose_save_file("Export best NAM", tmp_path / "job" / "Static.nam", "NAM")
+    assert Path(defaults[-1]) == root / "Exports" / "NAM" / "Static.nam"
