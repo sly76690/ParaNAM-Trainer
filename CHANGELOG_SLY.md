@@ -13,6 +13,15 @@
 - WAV FLOAT 32 bits sans écrêtage silencieux ; niveaux et dépassements documentés.
 - Six tests réels d'inférence réussis dans pnam-sly, sans interface audio ni entraînement.
 
+- Phase 2 : jobs dérivés indépendants avec sorties FLOAT, provenance SHA-256
+  des sources/modèles/runtime et copies vérifiées des entrées originales. Paramètres,
+  splits, fenêtres et délais sources conservés ; QA du nouveau signal non inventée.
+- Annulation et reprise par checkpoints vérifiés, publication explicite du projet
+  natif et indexation de bibliothèque. Aucun fichier existant écrasé. Sorties écrêtées
+  et alignements sources inconnus hors dataset ; pas d'entraînement automatique.
+- Onze tests réussis (inférence + datasets), dont vrais NAM A2 statiques Full/Lite,
+  conservation des originaux, reprise sans retraitement et refus des altérations.
+
 ## 0.8.6-SLY.2.2 — UX visible et centralisation — 2026-11-29
 
 - Remplacement des boutons miniatures d'en-tête par une barre visible au-dessus de

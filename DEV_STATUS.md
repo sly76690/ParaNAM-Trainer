@@ -3,7 +3,9 @@
 ## Virtual Reamp
 
 - Phase 1 validée : 6 tests d'inférence native hors ligne, Full/Lite et blocs.
-- Phases 2 (datasets), 3 (interface) et validation de fusion : en cours.
+- Phase 2 validée : datasets natifs dérivés, checkpoints, intégrité, bibliothèque ;
+  onze tests cumulés réussis dans pnam-sly.
+- Phase 3 (interface) et validation de fusion en série : en cours.
 - Aucun entraînement autorisé automatiquement. La comparaison d'un futur modèle
   fusionné entraîné avec la chaîne de référence reste une validation ultérieure.
 

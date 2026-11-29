@@ -104,3 +104,30 @@ def test_actual_hyper_a2_full_and_lite_no_training(tmp_path):
         with torch.inference_mode():
             expected = model(torch.from_numpy(x), torch.tensor([5.0])).numpy()
         np.testing.assert_allclose(a, expected, atol=2e-6, rtol=1e-4)
+
+
+def test_actual_static_a2_nam_full_lite(tmp_path):
+    import torch
+    from nam.models.parametric import HyperA2
+
+    torch.set_num_threads(1)
+    torch.manual_seed(32)
+    model = HyperA2.init_from_config(
+        dict(
+            sample_rate=48000,
+            params=[dict(name="Gain", type="continuous", min=0, max=10, default=5)],
+            hypernet=dict(hidden_sizes=[4], mode="full", selector={}),
+        )
+    ).eval()
+    model.bake(torch.tensor([5.0])).export(tmp_path)
+    filename = tmp_path / "model.nam"
+    assert json.loads(filename.read_text())["architecture"] == "SlimmableContainer"
+    x = np.random.default_rng(4).normal(0, 0.02, 300).astype("float32")
+    for size in ("full", "lite"):
+        actual, _ = render_audio(
+            x, 48000, [Stage(str(filename), size=size)], block_size=37, warmup_seconds=0
+        )
+        model.set_size(size)
+        with torch.inference_mode():
+            expected = model(torch.from_numpy(x), torch.tensor([5.0])).numpy()
+        np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=2e-6)
