@@ -247,7 +247,7 @@ def test_native_import_copy_preserves_switch_order_metadata_and_inputs(
     assert imported.project.capture_level_dbfs == -6
 
 
-def test_085_missing_metadata_is_archived_not_fabricated(native, tmp_path):
+def test_085_unknown_metadata_imports_without_fabrication(native, tmp_path):
     recorded(native)
     raw = json.loads((native.directory / "capture_project.json").read_bytes())
     for name in (
@@ -262,17 +262,19 @@ def test_085_missing_metadata_is_archived_not_fabricated(native, tmp_path):
     raw["user_metadata"] = {}
     (native.directory / "capture_project.json").write_text(json.dumps(raw))
     review = capture_merge.preview([native.directory])
-    assert review.rows[0]["issues"]
+    assert not review.rows[0]["issues"]
+    assert review.rows[0]["warnings"]
     imported = capture_merge.apply(
         review, tmp_path / "copy", selected=["0:0"], confirmed=True
     )
     assert imported.project.input_level_dbu is None
     assert imported.project.created_with_version is None
-    assert not build_data_config(imported.project)["train"]
-    with pytest.raises(ValueError, match="Unresolved"):
-        CaptureManager(imported).set_state(
-            [imported.project.entries[0].y_path], "included"
-        )
+    assert imported.project.capture_level_dbfs is None
+    assert imported.project.alignment_reference is None
+    assert imported.project.alignment_lead_samples is None
+    assert len(build_data_config(imported.project)["train"]) == 1
+    assert imported.project.entries[0].status == "captured"
+    assert imported.project.entries[0].user_metadata["sly_manager"]["import_warnings"]
 
 
 def test_merge_into_pending_slot_is_deduplicated_and_split_preserved(native, tmp_path):
@@ -557,3 +559,112 @@ def test_gain_calibration_rows_do_not_count_as_neural_captures(native):
         )
     )
     assert len(CaptureManager(native).missing()) == 14
+
+
+def unknown_merge_fixture(native, tmp_path):
+    entry = recorded(native)
+    entry.qa.impulse_detected = True
+    native.save()
+    target = capture_merge.apply(
+        capture_merge.preview([native.directory]), tmp_path / "target", confirmed=True
+    )
+    entry.params["Gain"] = 7.0
+    native.project.input_level_dbu = None
+    native.project.user_metadata.pop("fixed_settings")
+    native.save()
+    return target, entry
+
+
+def merge_approval():
+    return {
+        "hardware_unchanged": True,
+        "alignment_verified": True,
+        "note": "Same TriAxis preset and cabling; saved impulse/end timing verified.",
+    }
+
+
+def test_unknown_merge_requires_documented_review(native, tmp_path):
+    target, entry = unknown_merge_fixture(native, tmp_path)
+    review = capture_merge.preview([native.directory], target)
+    assert review.rows[0]["kind"] == "excluded"
+    assert review.rows[0]["warnings"]
+    with pytest.raises(ValueError, match="Manual review"):
+        capture_merge.preview([native.directory], target, manual_review={"note": ""})
+    approved = capture_merge.preview(
+        [native.directory], target, manual_review=merge_approval()
+    )
+    assert approved.rows[0]["kind"] == "compatible"
+    merged = capture_merge.apply(approved, target.directory, confirmed=True)
+    assert len(merged.project.captured_entries()) == 2
+    imported = merged.project.entries[-1]
+    assert imported.user_metadata["sly_manager"]["manual_review"] == merge_approval()
+    assert imported.user_metadata["sly_manager"]["original_entry"] is not None
+    receipt = (
+        target.directory
+        / Path(imported.user_metadata["sly_manager"]["archive"]).parent
+        / "review.json"
+    )
+    assert json.loads(receipt.read_text())["manual_review"]["note"]
+    assert (
+        json.loads((native.directory / "capture_project.json").read_text())[
+            "input_level_dbu"
+        ]
+        is None
+    )
+
+
+@pytest.mark.parametrize("failure", ["timing", "calibration", "destination_timing"])
+def test_manual_approval_never_bypasses_invalid_or_incompatible(
+    native, tmp_path, failure
+):
+    target, entry = unknown_merge_fixture(native, tmp_path)
+    if failure == "timing":
+        entry.qa.end_timing_detected = False
+    elif failure == "calibration":
+        native.project.output_level_dbu = 12
+    else:
+        target.project.entries[0].qa.impulse_detected = False
+        target.save()
+    native.save()
+    review = capture_merge.preview(
+        [native.directory], target, manual_review=merge_approval()
+    )
+    assert review.rows[0]["kind"] == "excluded"
+    assert review.rows[0]["issues"]
+    result = capture_merge.apply(
+        review, target.directory, selected=["0:0"], confirmed=True
+    )
+    assert len(result.project.captured_entries()) == 1
+
+
+def test_complete_import_preserves_original_states_and_splits(native, tmp_path):
+    first = recorded(native, 6)
+    second = recorded(native, 7, split="validation")
+    third = CaptureManager(native).add([("train", {"Gain": 8, "Channel": "Clean"})])[0]
+    CaptureManager(native).set_state([first.y_path], "excluded")
+    CaptureManager(native).set_state([third.y_path], "skipped")
+    native.project.input_level_dbu = None
+    native.save()
+    review = capture_merge.preview([native.directory])
+    imported = capture_merge.apply(review, tmp_path / "states", confirmed=True)
+    assert [
+        (e.status, e.split, capture_state(e)) for e in imported.project.entries
+    ] == [
+        ("captured", "train", "excluded"),
+        ("captured", "validation", "captured"),
+        ("pending", "train", "skipped"),
+    ]
+    assert len(imported.project.captured_entries()) == 1
+
+
+def test_complete_import_keeps_invalid_audio_but_blocks_dataset(native, tmp_path):
+    entry = recorded(native)
+    entry.qa.end_timing_detected = False
+    native.save()
+    review = capture_merge.preview([native.directory])
+    assert review.rows[0]["kind"] == "excluded"
+    imported = capture_merge.apply(review, tmp_path / "invalid", confirmed=True)
+    assert len(imported.project.entries) == 1
+    assert (imported.directory / imported.project.entries[0].y_path).is_file()
+    assert imported.project.entries[0].status == "captured"
+    assert not imported.project.captured_entries()

@@ -482,31 +482,44 @@ class SlyCaptureActions:
                 break
         try:
             review = capture_merge.preview(sources, None if new else self.workspace)
-            if any(
-                any("Unknown" in issue for issue in row["issues"])
-                for row in review.rows
-            ) and self._sly_confirm(
-                "Missing compatibility facts",
-                "Some required metadata is unknown. Supply facts you can verify before reviewing the import? Choosing No keeps those captures excluded.",
-            ):
-                facts_sources = list(review.sources)
-                if self.workspace and not new:
-                    facts_sources.append(review.target)
-                facts_dialog = ImportFactsDialog(facts_sources, self)
-                if facts_dialog.exec() == QDialog.DialogCode.Accepted:
+            combining = not new or len(sources) > 1
+            if combining and any(r["warnings"] for r in review.rows):
+                note, accepted = QInputDialog.getMultiLineText(
+                    self,
+                    "Document merge conditions",
+                    "Unknown metadata was found. To validate the merge, document how you "
+                    "verified that hardware settings remained identical and alignment is valid. "
+                    "Leave empty to keep these captures excluded. No calibration will be invented.",
+                )
+                if (
+                    accepted
+                    and note.strip()
+                    and self._sly_confirm(
+                        "Confirm documented merge",
+                        "I confirm that the hardware settings remained identical and alignment "
+                        "was verified as documented. Native timing evidence will also be checked. "
+                        "Known incompatibilities and invalid captures remain blocked.",
+                    )
+                ):
                     review = capture_merge.preview(
                         sources,
                         None if new else self.workspace,
-                        verified=facts_dialog.verified(),
+                        manual_review={
+                            "note": note.strip(),
+                            "hardware_unchanged": True,
+                            "alignment_verified": True,
+                        },
                     )
             rows = [
                 {
                     "id": r["id"],
                     "params": r["entry"].params,
                     "source": f"{review.sources[r['source']].root.name} / {r['entry'].split}",
-                    "description": r["kind"] + ": " + "; ".join(r["issues"]),
-                    "checked": r["kind"] in ("compatible", "pending")
-                    and not r["issues"],
+                    "description": r["kind"]
+                    + ": "
+                    + "; ".join(r["issues"] + r["warnings"]),
+                    "checked": (not combining)
+                    or (r["kind"] in ("compatible", "pending") and not r["issues"]),
                     "selectable": r["kind"] != "duplicate",
                 }
                 for r in review.rows
@@ -516,7 +529,7 @@ class SlyCaptureActions:
                 counts = review.summary({row["id"] for row in selected})
                 return (
                     " | ".join(f"{key}: {value}" for key, value in counts.items())
-                    + ". Unknown calibration, fixed rig settings or alignment stays excluded; originals are never modified."
+                    + ". Unknown metadata remains unknown and is shown as a warning. Merging unknown conditions requires documented validation; originals are never modified."
                 )
 
             dialog = CaptureReviewDialog(rows, summary, self)

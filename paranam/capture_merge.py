@@ -92,6 +92,9 @@ def inspect_source(path, verified=None):
                 "original_state": entry["status"],
             }
             entry["status"] = "pending"
+    # Missing historical calibration is unknown, never a model default.
+    for name in ("input_level_dbu", "output_level_dbu", "capture_level_dbfs"):
+        normalized.setdefault(name, None)
     project = CaptureProject.model_validate(normalized)
     project.control_specs()
     facts = copy.deepcopy(raw)
@@ -191,6 +194,15 @@ def alignment(raw):
 
 def context_issues(source, target):
     issues = list(source.problems) + list(target.problems)
+    for candidate in (source, target):
+        if (
+            any(
+                candidate.facts.get(name) is not None
+                for name in ("alignment_reference", "alignment_lead_samples")
+            )
+            and alignment(candidate.facts) is None
+        ):
+            issues.append("Invalid alignment reference")
 
     def controls(project):
         return sorted(
@@ -214,24 +226,70 @@ def context_issues(source, target):
         ):
             issues.append(f"Different or unknown {split} input signal/rate")
     for field in ("input_level_dbu", "output_level_dbu", "capture_level_dbfs"):
-        if source.facts.get(field) is None or target.facts.get(field) is None:
-            issues.append(f"Unknown {field}")
-        elif source.facts[field] != target.facts[field]:
+        if (
+            source.facts.get(field) is not None
+            and target.facts.get(field) is not None
+            and source.facts[field] != target.facts[field]
+        ):
             issues.append(f"Different {field}")
     fixed = lambda src: src.facts.get("user_metadata", {}).get(
         "fixed_settings", src.facts.get("fixed_settings")
     )
-    if fixed(source) is None or fixed(target) is None:
-        issues.append("Unknown fixed rig settings")
-    elif fixed(source) != fixed(target):
+    if (
+        fixed(source) is not None
+        and fixed(target) is not None
+        and fixed(source) != fixed(target)
+    ):
         issues.append("Fixed rig settings differ")
-    if alignment(source.facts) is None or alignment(target.facts) is None:
-        issues.append("Unknown alignment reference")
-    elif alignment(source.facts) != alignment(target.facts):
+    if (
+        alignment(source.facts) is not None
+        and alignment(target.facts) is not None
+        and alignment(source.facts) != alignment(target.facts)
+    ):
         issues.append("Alignment references differ")
     if source.project.output_gain != target.project.output_gain:
         issues.append("Native output-volume calibration curves differ")
     return list(dict.fromkeys(issues))
+
+
+def unknown_context(source, target):
+    warnings = []
+    for field in ("input_level_dbu", "output_level_dbu", "capture_level_dbfs"):
+        if source.facts.get(field) is None or target.facts.get(field) is None:
+            warnings.append(f"Unknown {field}")
+    fixed = lambda src: src.facts.get("user_metadata", {}).get(
+        "fixed_settings", src.facts.get("fixed_settings")
+    )
+    if fixed(source) is None or fixed(target) is None:
+        warnings.append("Unknown fixed rig settings")
+    if alignment(source.facts) is None or alignment(target.facts) is None:
+        warnings.append("Unknown alignment reference")
+    return warnings
+
+
+def documented_review(value):
+    return (
+        isinstance(value, dict)
+        and value.get("hardware_unchanged") is True
+        and value.get("alignment_verified") is True
+        and isinstance(value.get("note"), str)
+        and bool(value["note"].strip())
+    )
+
+
+def timing_verified(entry, info):
+    """Require recorded native timing evidence before combining unknown contexts."""
+    qa = entry.qa
+    return bool(
+        info
+        and entry.delay is not None
+        and abs(entry.delay) < info["frames"]
+        and qa
+        and qa.impulse_detected is True
+        and qa.end_timing_detected is True
+        and qa.clock_drift_samples is not None
+        and abs(qa.clock_drift_samples) < 0.1 - 1e-9
+    )
 
 
 @dataclass
@@ -241,12 +299,14 @@ class Review:
     workspace: object
     rows: list
     snapshot: dict | None
+    manual_review: dict | None = None
 
     def summary(self, selected=None):
         result = {
             name: sum(row["kind"] == name for row in self.rows)
             for name in ("compatible", "duplicate", "excluded", "invalid", "pending")
         }
+        result["warnings"] = sum(bool(row["warnings"]) for row in self.rows)
         from .workspace import Workspace
 
         projected = (
@@ -264,7 +324,8 @@ class Review:
             {
                 row["id"]
                 for row in self.rows
-                if row["kind"] in ("compatible", "pending") and not row["issues"]
+                if (self.workspace is None and len(self.sources) == 1)
+                or (row["kind"] in ("compatible", "pending") and not row["issues"])
             }
             if selected is None
             else set(selected)
@@ -293,7 +354,7 @@ class Review:
         return result
 
 
-def preview(paths, workspace=None, verified=None):
+def preview(paths, workspace=None, verified=None, manual_review=None):
     verified = verified or {}
     sources = [
         inspect_source(path, verified.get(str(Path(path).resolve()))) for path in paths
@@ -324,12 +385,36 @@ def preview(paths, workspace=None, verified=None):
         if workspace
         else {}
     )
+    combining = workspace is not None or len(sources) > 1
+    if manual_review is not None and not documented_review(manual_review):
+        raise ValueError(
+            "Manual review requires a note, unchanged hardware and verified alignment"
+        )
     rows = []
     for index, source in enumerate(sources):
         common = context_issues(source, target)
+        unknown = unknown_context(source, target)
+        if combining and unknown:
+            for prior in target.project.captured_entries():
+                if prior.synthetic_mute or prior.split == "gain":
+                    continue
+                try:
+                    evidence = wav(safe_path(target.root, prior.y_path))
+                except (OSError, ValueError, RuntimeError):
+                    evidence = None
+                if not timing_verified(prior, evidence):
+                    common.append(
+                        "Destination timing evidence insufficient to verify alignment for merge"
+                    )
+                    break
         for offset, original in enumerate(source.project.entries):
             entry = original.model_copy(deep=True)
             issues = list(common) + list(metadata(entry).get("import_issues", []))
+            warnings = list(unknown)
+            if combining and unknown and not documented_review(manual_review):
+                issues.append(
+                    "Unknown merge conditions require documented manual validation"
+                )
             kind, info = "compatible", None
             if entry.split in ("train", "validation") and any(
                 getattr(c, "clean_volume", False) and entry.params.get(c.name) != c.max
@@ -374,7 +459,9 @@ def preview(paths, workspace=None, verified=None):
                     entry.split
                 ).model_copy(deep=True)
             elif entry.capture_window is None and entry.split != "gain":
-                issues.append("Unknown capture window")
+                warnings.append("Unknown capture window")
+                if combining:
+                    issues.append("Capture window required for merging")
             if entry.split == "gain" and (workspace is not None or index > 0):
                 issues.append(
                     "Gain rows are preserved as source assets; use native volume calibration"
@@ -413,7 +500,9 @@ def preview(paths, workspace=None, verified=None):
                         "silent_minimum"
                     )
                 ):
-                    issues.append("Capture delay unknown")
+                    warnings.append("Capture delay unknown")
+                    if combining:
+                        issues.append("Capture alignment required for merging")
                 if entry.qa and (
                     entry.qa.end_timing_detected is False
                     or (
@@ -435,6 +524,16 @@ def preview(paths, workspace=None, verified=None):
                 else:
                     issues.append(str(error))
                     kind = "invalid"
+            if (
+                combining
+                and unknown
+                and entry.status == "captured"
+                and not entry.synthetic_mute
+            ):
+                if not timing_verified(entry, info):
+                    issues.append(
+                        "Native timing evidence insufficient to verify alignment for merge"
+                    )
             if issues and kind == "compatible":
                 kind = "excluded"
             fill = None
@@ -446,6 +545,7 @@ def preview(paths, workspace=None, verified=None):
                     "original": source.raw["entries"][offset],
                     "kind": kind,
                     "issues": list(dict.fromkeys(issues)),
+                    "warnings": list(dict.fromkeys(warnings)),
                     "fill": fill,
                     "wav": info,
                 }
@@ -454,7 +554,11 @@ def preview(paths, workspace=None, verified=None):
     # combinations afterwards so excluded/pending duplicates are visible too.
     for row in sorted(rows, key=lambda row: (row["kind"] != "compatible", row["id"])):
         entry = row["entry"]
-        if entry.split == "gain" or target.project.capture_type == "static":
+        if (
+            not combining
+            or entry.split == "gain"
+            or target.project.capture_type == "static"
+        ):
             continue
         signature = combination_key(target.project, entry.params, entry.split)
         prior = seen.get(signature)
@@ -477,6 +581,7 @@ def preview(paths, workspace=None, verified=None):
         workspace,
         rows,
         workspace.project.model_dump() if workspace else None,
+        copy.deepcopy(manual_review),
     )
 
 
@@ -507,7 +612,8 @@ def apply(review, destination, *, selected=None, confirmed=False):
         {
             r["id"]
             for r in review.rows
-            if r["kind"] in ("compatible", "pending") and not r["issues"]
+            if (review.workspace is None and len(review.sources) == 1)
+            or (r["kind"] in ("compatible", "pending") and not r["issues"])
         }
         if selected is None
         else set(selected)
@@ -632,7 +738,10 @@ def apply(review, destination, *, selected=None, confirmed=False):
                             transformed[field] = filename
                     raw_records.append(transformed)
             entry.user_metadata["sly_manager"] = {
+                **metadata(entry),
                 "import_issues": row["issues"],
+                "import_warnings": row["warnings"],
+                "manual_review": review.manual_review,
                 "source": str(source.root),
                 "original_entry": row["original"],
                 "archive": archive,
@@ -720,6 +829,7 @@ def apply(review, destination, *, selected=None, confirmed=False):
             {
                 "summary": review.summary(selected),
                 "selected": sorted(selected),
+                "manual_review": review.manual_review,
                 "sources": [
                     {
                         "metadata": s.raw,

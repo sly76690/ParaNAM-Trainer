@@ -1,5 +1,37 @@
 # CHANGELOG SLY — ParaNAM Trainer
 
+
+## 0.8.6-SLY.2.1 — Import historique non bloquant — 2026-11-29
+
+- Correction : les calibrations, réglages fixes et références d'alignement absents
+  sont des inconnues, distinctes des incompatibilités avérées. Lors de l'import
+  complet d'un projet unique dans une nouvelle copie, ces inconnues produisent
+  des avertissements non bloquants ; elles ne désactivent plus les acquisitions.
+- Les champs de calibration absents restent `None`, y compris le niveau de capture
+  historiquement absent : aucune valeur par défaut n'est injectée à l'import.
+- Toutes les entrées d'un import complet sont présélectionnées, y compris Pending,
+  Skipped et Excluded ; les statuts/splits et classifications préexistantes sont
+  conservés. Les prises réellement invalides restent exclues du dataset, avec
+  leurs fichiers archivés. Les doublons internes d'une copie complète sont conservés.
+- Pour une fusion/enrichissement entre projets, les conditions inconnues nécessitent
+  une note persistante et une confirmation explicite : matériel/réglages identiques
+  et alignement vérifié. Les preuves de timing natives des sources et de la destination
+  sont contrôlées (impulsion, timing de fin, dérive et délai plausible).
+- Cette confirmation n'invente aucune calibration et ne contourne ni les différences
+  connues de signaux/taux/niveaux/références, ni les échecs QA ou fichiers invalides.
+- Le bilan affiche séparément les avertissements et les motifs bloquants. La note de
+  validation est conservée dans les métadonnées importées et le reçu de fusion.
+- Validation réelle sur une copie indépendante d'Awake Lead V3 : 25/25 captures
+  récupérées et utilisables, zéro exclusion ; WAV, paramètres, délais, QA, statuts,
+  splits et références originales conservés. Calibrations inconnues toujours nulles.
+  Vérification SHA-256 de tous les fichiers originaux avant/après : identiques.
+- Validation finale : 514 tests réussis, zéro échec et zéro erreur (43,67 s),
+  plus le contrôle réel des 25 captures. Six avertissements natifs Qt/SNR.
+- Tests de non-régression ajoutés : inconnues non bloquantes, absence de valeurs
+  inventées, états/splits conservés, fusion documentée et blocages maintenus.
+- Aucune acquisition audio, aucun entraînement et aucune modification du projet
+  original. Les essais utilisent des copies et le harnais hors audio/entraînement.
+
 ## 0.8.6 — Portage applicatif SLY.1 / SLY.2 — 2026-11-29
 
 Base auditée : `5eaaf49333bd0d31e877d893546c4a2cf9c27e2e`, branche
