@@ -1,0 +1,15 @@
+# ParaNAM Trainer SLY — état du développement
+
+## Virtual Reamp
+
+- Phase 1 validée : 6 tests d'inférence native hors ligne, Full/Lite et blocs.
+- Phases 2 (datasets), 3 (interface) et validation de fusion : en cours.
+- Aucun entraînement autorisé automatiquement. La comparaison d'un futur modèle
+  fusionné entraîné avec la chaîne de référence reste une validation ultérieure.
+
+Audit : NativeModel appelle pn_load/pn_process ; aucun PlayWorker ni route audio
+utilisé. Le DSP natif vérifie les architectures et la présence de branches.
+Le binaire local a été compilé via native/CMakeLists.txt avec les sources locales
+(patches natifs prévus par ce build), puis les sources des sous-modules remises à
+leur état initial propre ; patch et en-tête générés conservés dans build/playback.
+Les contrats de modèle et le runtime Sonulab ne sont pas modifiés.

@@ -2,6 +2,17 @@
 
 
 
+## Virtual Reamp — développement par phases — 2026-11-29
+
+- Phase 1 : moteur NAM hors ligne sur NativeModel/playback-runtime. Chargement
+  réel de l'architecture, sélection Full/Lite vérifiée et refus des taux inconnus
+  ou différents (pas de resampling implicite). Gains explicites, aucune normalisation.
+- État natif neuf par capture, pré-roll de silence propagé dans la chaîne, état
+  conservé entre blocs. Phase musicale conservée ; seules les latences de transport
+  explicitement déclarées sont compensées, avec maintien de la longueur originale.
+- WAV FLOAT 32 bits sans écrêtage silencieux ; niveaux et dépassements documentés.
+- Six tests réels d'inférence réussis dans pnam-sly, sans interface audio ni entraînement.
+
 ## 0.8.6-SLY.2.2 — UX visible et centralisation — 2026-11-29
 
 - Remplacement des boutons miniatures d'en-tête par une barre visible au-dessus de
