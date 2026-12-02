@@ -86,7 +86,7 @@ Collecte : 1 877 tests en 17,15 s.
 Premier lancement : 423 réussis, 1 échec puis arrêt -x, 26,95 s.
 Échec : cache Numba inaccessible dans le fallback Librosa pour WAV FLOAT,
 test_repeat_pass_is_automatic_and_hidden. Aucun code modifié.
-Seconde baseline : NUMBA_CACHE_DIR sous /private/tmp, -x désactivé ; en cours.
+Seconde baseline : NUMBA_CACHE_DIR sous /private/tmp, -x désactivé ; résultats ci-dessous.
 
 ## Validation réelle différée
 
@@ -128,3 +128,75 @@ dans le résumé final de la suite native.
 Ces constats ne sont pas des régressions du Storage Manager, qui n'est pas encore
 implémenté. Ils empêchent d'annoncer une baseline verte. Les tests obsolètes et les
 véritables défauts de comportement doivent être distingués, pas simplement ignorés.
+
+### Résultat de la suite complète
+
+1 877 tests : 1 827 réussis, 20 échecs, 30 ignorés, 115 avertissements,
+1 073,03 s (17 min 53). Le processus termine ensuite avec code 139.
+Les 11 échecs natifs précédents sont reproduits. Neuf autres échecs :
+- Deux Active Learning (parallel_matches_serial et example_configs_train_one_epoch)
+  rencontrent torch_shm_manager « Operation not permitted » ; une erreur de teardown
+  CombinedLoader apparaît également dans le second.
+- test_export_config_appends_params : écart entre schémas de paramètres attendus
+  et exportés, sans modification de ce chantier.
+- Deux tests CLI et graceful shutdown : nam-full trouvé dans /opt/anaconda3/bin,
+  avec Python 3.13 et l'ancien package global ; le pytest parent tourne pourtant
+  sous pnam-sly / Python 3.11. Recontrôle ciblé détaillé ci-dessous.
+- test_extensions : PermissionError sur ~/.neural-amp-modeler, hors sandbox.
+- Trois test_export_metadata : clé input_z attendue absente de l'export actuel.
+
+La baseline entière ne doit pas être présentée comme verte. Les permissions de
+mémoire partagée, le PATH des sous-processus, les attentes historiques et le code
+139 doivent être traités explicitement avant d'affirmer l'absence de régression.
+
+### Liste exacte des échecs de la suite complète
+
+```text
+FAILED tests/parametric/test_active_learning.py::test_find_disagreement_settings_parallel_matches_serial
+FAILED tests/parametric/test_active_learning_configs.py::test_example_configs_train_one_epoch_ensemble
+FAILED tests/parametric/test_base.py::test_export_config_appends_params - Ass...
+FAILED tests/paranam/test_single_instance.py::test_two_gui_guards_cannot_coexist_and_release_cleanly
+FAILED tests/paranam/test_single_instance.py::test_gui_lock_is_cross_process_and_recovers_after_exit
+FAILED tests/paranam/test_updates.py::test_dismiss_persists_for_that_release_but_led_and_new_release_remain
+FAILED tests/paranam/test_updates.py::test_release_notes_render_github_markdown_and_expand_on_resize
+FAILED tests/paranam/test_updates.py::test_download_installs_only_after_safe_app_shutdown
+FAILED tests/paranam/test_updates.py::test_check_worker_uses_paginated_history_but_only_latest_verified_installer
+FAILED tests/paranam/test_updates.py::test_missing_history_shows_latest_notes_and_clearly_marks_missing_versions
+FAILED tests/paranam/test_updates.py::test_update_notes_render_each_version_in_single_scrollable_browser
+FAILED tests/paranam/test_workflow052.py::test_file_pickers_share_last_folder_and_cancelling_keeps_it
+FAILED tests/paranam/test_workflow053.py::test_navigation_brand_recent_rows_and_responsive_queue
+FAILED tests/paranam/test_workflow062.py::test_capture_auto_advance_resets_progress_and_blinks_only_changes
+FAILED tests/test_bin/test_train/test_main.py::Test::test_cpu - subprocess.Ca...
+FAILED tests/test_graceful_shutdown.py::TestGracefulShutdown::test_graceful_shutdown_generates_model
+FAILED tests/test_nam/test_cli.py::test_extensions - PermissionError: [Errno ...
+FAILED tests/test_nam/test_models/test_exportable.py::TestExportable::test_export_metadata[user_metadata1-None]
+FAILED tests/test_nam/test_models/test_exportable.py::TestExportable::test_export_metadata[user_metadata2-None]
+FAILED tests/test_nam/test_models/test_exportable.py::TestExportable::test_export_metadata[user_metadata4-other_metadata4]
+```
+
+
+### Recontrôle des deux tests CLI
+
+Avec PATH corrigé seul : deux échecs (ModuleNotFoundError: nam). Les scripts
+pnam-sly existent mais ne trouvent pas le module source. Aucun package réinstallé.
+Avec PATH et PYTHONPATH pointant vers le dépôt demandé : 2 réussis en 18,35 s,
+code de sortie 0. Cela confirme une cause de lancement pour ces deux échecs,
+sans transformer rétrospectivement la suite complète en réussite.
+
+Pour les prochaines exécutions, définir uniquement dans le processus de tests :
+- PATH préfixé par /opt/anaconda3/envs/pnam-sly/bin ;
+- PYTHONPATH=/Users/sylvainfassio/Downloads/PARANAM_TRAINER_SLY ;
+- NUMBA_CACHE_DIR=/private/tmp/paranam-numba-cache ;
+- OMP_NUM_THREADS=1, MKL_NUM_THREADS=1 ;
+- QT_QPA_PLATFORM=offscreen, PYTHONDONTWRITEBYTECODE=1.
+Puis : python -m pytest -q -o addopts='' -p no:cacheprovider --basetemp=<dossier temporaire neuf>.
+Ne pas utiliser les catalogues ni les captures réels comme fixtures.
+
+## État à la fin de l'audit
+
+Seul ce rapport est ajouté au dépôt. Aucune modification du code applicatif,
+aucune nouvelle dépendance, aucun changement de version ou tag, aucun push ou merge.
+La branche dédiée est créée ; les sources originales et catalogues réels restent
+intacts. Le Storage & Relocation Manager reste à implémenter. La baseline contient
+des échecs préexistants et des limitations de sandbox ; aucune absence globale
+de régression ne peut être déclarée sur cette exécution.
