@@ -623,6 +623,8 @@ class WizardWindow(
         layout.addWidget(
             label("Audio routing and calibration are shared by every project.", "muted")
         )
+        from .storage_ui import StorageDialog
+        layout.addWidget(button("Storage & Relocation Manager…", lambda: StorageDialog(self).exec()))
         self.audio_card, box = card("Connect your audio interface")
         form = QFormLayout()
         self.device = QComboBox()

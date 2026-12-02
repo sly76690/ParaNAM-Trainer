@@ -140,7 +140,8 @@ def migrate_knob_limits(data):
 
 class Workspace:
     def __init__(self, directory: Path):
-        self.directory = Path(directory).resolve()
+        from .storage import active, guarded
+        self.directory = guarded(directory, active().mounts).resolve()
         read_json(self.directory / "capture_project.json")
         self.project = load_project(self.directory)
         stored = read_json(self.directory / "paranam.json", {})

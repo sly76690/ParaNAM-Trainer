@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 from nam.capture.project import CaptureProject, atomic_write_json
 from .capture_manager import safe_path
-from .sly_library import default_data_root
+from . import storage
 from .virtual_reamp import (
     Stage,
     Cancelled,
@@ -53,7 +53,7 @@ class ReampWorker(QThread):
             Path(destination),
             stages,
         )
-        self.library_root = Path(library_root) if library_root else default_data_root()
+        self.library_root = Path(library_root) if library_root else None
         self.stopping = threading.Event()
 
     def run(self):
@@ -107,7 +107,7 @@ class ReampWorker(QThread):
                         cancel=self.stopping.is_set, progress=self.progress.emit
                     )
                 else:
-                    job.create_project(self.library_root)
+                    job.create_project(self.library_root, register=True)
                     result = job.summary()
                 self.result.emit(result)
                 return
@@ -132,7 +132,7 @@ class ReampWorker(QThread):
                 )
                 if self.operation == "preview":
                     target = (
-                        self.library_root / "VirtualPreviews" / (uuid4().hex + ".wav")
+                        (self.library_root / "VirtualPreviews" if self.library_root else storage.active().path("previews")) / (uuid4().hex + ".wav")
                     )
                     receipt = render_file(
                         source,
@@ -300,7 +300,7 @@ class VirtualReampPage(QWidget):
             self.source.setText(path)
             self.destination.setText(
                 str(
-                    Path(self.owner.projects_directory())
+                    (storage.active().path("datasets") if storage.config_file().exists() else Path(self.owner.projects_directory()))
                     / (Path(path).name + "_Virtual")
                 )
             )

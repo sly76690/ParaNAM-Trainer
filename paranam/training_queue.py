@@ -269,11 +269,13 @@ class TrainingQueue:
                     workspace.directory, frozen, workspace.project
                 )
         source = frozen.preferences["_queue_source_project"]
+        from . import storage
+        model_root = storage.active().path("models") if storage.config_file().exists() else Path(source) / "models"
         spec.update(
             original_project=source,
             queue_snapshot=True,
             models_directory=str(
-                Path(source) / "models" / frozen.directory.parent.name
+                model_root / frozen.directory.parent.name
             ),
         )
         atomic_write_json(job / "spec.json", spec)

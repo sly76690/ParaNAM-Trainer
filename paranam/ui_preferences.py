@@ -38,6 +38,9 @@ class UIPreferences:
 
     def projects_directory(self):
         """Projects have their own remembered root, independent of model/export pickers."""
+        from . import storage
+        if storage.config_file().exists():
+            return str(storage.active().path("projects"))
         previous = self.settings.value("sly_projects_directory", "")
         legacy_data = (Path.home() / "Documents" / "ParaNAM Trainer SLY").resolve()
         if (
@@ -89,9 +92,9 @@ class UIPreferences:
         default = Path(default)
         directory = self.dialog_directory(default.parent)
         if title.startswith("Export") and default.suffix.lower() in (".nam", ".pnam"):
-            from .sly_library import default_data_root
+            from .storage import active
 
-            directory = default_data_root() / "Exports" / default.suffix[1:].upper()
+            directory = active().path("exports") / default.suffix[1:].upper()
         path, selected = QFileDialog.getSaveFileName(
             self,
             title,

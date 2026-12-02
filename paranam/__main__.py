@@ -73,6 +73,13 @@ def main():
                 try:
                     from .training_environment import prepare_worker_environment
 
+                    from . import storage
+                    if storage.config_file().exists():
+                        import tempfile
+                        scratch = storage.active().path("temporary")
+                        scratch.mkdir(parents=True, exist_ok=True)
+                        tempfile.tempdir = str(scratch)
+                        os.environ["TMPDIR"] = str(scratch)
                     prepare_worker_environment(job)
                     if "--gpu-runtime" in args:
                         from . import gpu_runtime
