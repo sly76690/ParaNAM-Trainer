@@ -23,31 +23,52 @@ def sha256(path):
     return result.hexdigest()
 
 
+from . import storage
+
+
 def default_data_root():
-    return Path(
-        os.environ.get(
-            "PARANAM_SLY_DATA_ROOT", Path.home() / "Documents" / "ParaNAM Trainer SLY"
-        )
-    )
+    return storage.active().path("root")
 
 
 class CaptureLibrary:
-    def __init__(self, root):
-        self.root = Path(root).resolve()
-        self.catalog = self.root / "CaptureLibrary" / "index.json"
+    def __init__(self, root=None):
+        self.profile = (
+            storage.active()
+            if root is None
+            else storage.Profile(root=str(Path(root).resolve()))
+        )
+        self.root = self.profile.path("root")
+        self.catalog = self.profile.path("library") / "index.json"
+        self.managed = root is None and (
+            storage.config_file().exists() or "PARANAM_SLY_DATA_ROOT" in os.environ
+        )
 
     def initialize(self):
-        for name in (
-            "CaptureLibrary/selections",
-            "Exports/NAM",
-            "Exports/PNAM",
-            "Archives",
-            "Projects",
+        for path in (
+            self.catalog.parent / "selections",
+            self.profile.path("exports") / "NAM",
+            self.profile.path("exports") / "PNAM",
+            self.profile.path("archives"),
+            self.profile.path("projects"),
         ):
-            (self.root / name).mkdir(parents=True, exist_ok=True)
+            storage.guarded(path, self.profile.mounts).mkdir(
+                parents=True, exist_ok=True
+            )
+
+    def initialize_empty(self):
+        self.initialize()
+        with storage.locked(self.catalog.with_suffix(".lock")):
+            if self.catalog.exists():
+                raise FileExistsError(f"Catalogue already exists: {self.catalog}")
+            self._write(
+                self.catalog,
+                dict(version=1, projects={}, captures={}, assets={}, exports={}),
+            )
 
     @contextmanager
     def _edit(self):
+        if self.managed:
+            self.read_existing()
         self.initialize()
         lock = self.catalog.with_suffix(".lock")
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -55,6 +76,7 @@ class CaptureLibrary:
             os.close(fd)
             data = self.read()
             yield data
+            storage.guarded(self.catalog, self.profile.mounts)
             self._write(self.catalog, data)
         finally:
             lock.unlink()
@@ -72,7 +94,12 @@ class CaptureLibrary:
             Path(filename).unlink(missing_ok=True)
 
     def read(self):
-        if not self.catalog.exists():
+        try:
+            return self.read_existing()
+        except FileNotFoundError:
+            if self.managed:
+                raise
+
             return {
                 "version": 1,
                 "assets": {},
@@ -80,7 +107,16 @@ class CaptureLibrary:
                 "captures": {},
                 "exports": {},
             }
-        data = json.loads(self.catalog.read_text())
+
+    def read_bytes(self):
+        return storage.guarded(self.catalog, self.profile.mounts).read_bytes()
+
+    def read_existing(self):
+        return self.decode(self.read_bytes())
+
+    @staticmethod
+    def decode(raw):
+        data = json.loads(raw)
         if data.get("version") != 1:
             raise ValueError("Unsupported library schema")
         return data
@@ -92,7 +128,7 @@ class CaptureLibrary:
         project = json.loads(payload)
         if project.get("version") != 1:
             raise ValueError("Unsupported project schema")
-        project_id = hashlib.sha256(str(directory).encode() + payload).hexdigest()
+        metadata_hash = hashlib.sha256(payload).hexdigest()
         captures = []
         for offset, entry in enumerate(project.get("entries", [])):
             if entry.get("status") != "captured":
@@ -106,35 +142,69 @@ class CaptureLibrary:
             ):
                 raise ValueError("Recording must stay inside its original project")
             fingerprint = sha256(audio)
-            captures.append((f"{project_id}:{offset}", audio, fingerprint, entry))
+            captures.append((offset, audio, fingerprint, entry))
         if source.read_bytes() != payload:
             raise ValueError("Source project changed while registering")
         with self._edit() as data:
+            matches = [
+                pid
+                for pid, row in data["projects"].items()
+                if row["directory"] == str(directory)
+                and row["metadata_sha256"] == metadata_hash
+            ]
+            if len(matches) > 1:
+                raise ValueError("Ambiguous historical project identity")
+            project_id = matches[0] if matches else uuid4().hex
             data["projects"][project_id] = {
                 "directory": str(directory),
                 "metadata": project,
                 "metadata_sha256": hashlib.sha256(payload).hexdigest(),
             }
-            for identity, audio, fingerprint, entry in captures:
+            for offset, audio, fingerprint, entry in captures:
+                identity = f"{project_id}:{offset}"
                 if sha256(audio) != fingerprint:
                     raise ValueError("Recording changed while registering")
                 asset = data["assets"].setdefault(fingerprint, {"locations": []})
                 if str(audio) not in asset["locations"]:
                     asset["locations"].append(str(audio))
+                if ref := self.profile.portable(audio):
+                    asset.setdefault("portable", {})[str(audio)] = ref
                 data["captures"][identity] = {
                     "asset": fingerprint,
                     "project": project_id,
                     "original_entry": entry,
                 }
-        return [item[0] for item in captures]
+        return [f"{project_id}:{item[0]}" for item in captures]
+
+    def candidates(self, asset):
+        for value in asset["locations"]:
+            ref = asset.get("portable", {}).get(value)
+            if ref:
+                role, relative = ref
+                for root in [None, *self.profile.alternatives.get(role, [])]:
+                    try:
+                        base = (
+                            self.profile.path(role)
+                            if root is None
+                            else storage.guarded(root, self.profile.mounts)
+                        )
+                        yield storage.contained(base, relative)
+                    except OSError:
+                        continue
+            try:
+                yield storage.guarded(value, self.profile.mounts)
+            except OSError:
+                continue
 
     def resolve(self, identity):
         data = self.read()
         capture = data["captures"][identity]
-        for location in data["assets"][capture["asset"]]["locations"]:
-            path = Path(location)
-            if path.is_file() and sha256(path) == capture["asset"]:
-                return path
+        for path in self.candidates(data["assets"][capture["asset"]]):
+            try:
+                if path.is_file() and sha256(path) == capture["asset"]:
+                    return path
+            except OSError:
+                continue
         raise ValueError("No original recording passes SHA-256 integrity verification")
 
     def create_selection(self, name, identities):
@@ -167,7 +237,7 @@ class CaptureLibrary:
         if extension not in (".nam", ".pnam"):
             raise ValueError("Only NAM and PNAM exports can be centralized")
         fingerprint = sha256(source)
-        folder = self.root / "Exports" / extension[1:].upper()
+        folder = self.profile.path("exports") / extension[1:].upper()
         with self._edit() as data:
             target = folder / (fingerprint + extension)
             if target.exists() and sha256(target) != fingerprint:
@@ -196,7 +266,7 @@ def main(argv=None):
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=default_data_root())
+    parser.add_argument("--root", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init")
     command = commands.add_parser("register-project")
@@ -212,6 +282,12 @@ def main(argv=None):
     library = CaptureLibrary(args.root)
     if args.command == "init":
         library.initialize()
+        with storage.locked(library.catalog.with_suffix(".lock")):
+            if not library.catalog.exists():
+                library._write(
+                    library.catalog,
+                    dict(version=1, projects={}, captures={}, assets={}, exports={}),
+                )
     elif args.command == "register-project":
         print(json.dumps(library.register_project(args.directory)))
     elif args.command == "resolve":
