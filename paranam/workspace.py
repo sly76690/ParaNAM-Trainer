@@ -141,7 +141,8 @@ def migrate_knob_limits(data):
 class Workspace:
     def __init__(self, directory: Path):
         from .storage import active, guarded
-        self.directory = guarded(directory, active().mounts).resolve()
+        mounts = active().mounts
+        self.directory = guarded(directory, mounts).resolve()
         read_json(self.directory / "capture_project.json")
         self.project = load_project(self.directory)
         stored = read_json(self.directory / "paranam.json", {})
@@ -247,7 +248,23 @@ class Workspace:
                 KnobModel.from_knob_spec(control_from_dict(migrate_knob_limits(c)))
                 for c in raw_project_controls
             ]
+        # A failed read on removable storage must never clear historical QA.
+        remote = self.directory.parts[:2] == ("/", "Volumes") or any(
+            self.directory.is_relative_to(Path(anchor)) for anchor in mounts
+        )
+        recorded = []
+        if remote:
+            for entry in self.project.entries:
+                if entry.status == "captured":
+                    recorded.append(entry)
+                    try:
+                        (self.directory / entry.y_path).stat()
+                    except OSError as error:
+                        raise OSError(f"Capture unavailable. Reconnect storage and retry: {entry.y_path}") from error
         reconcile_with_disk(self.project, self.directory)
+        guarded(self.directory, mounts)
+        if any(entry.status != "captured" for entry in recorded):
+            raise OSError("Storage changed while opening the project. Reconnect and retry.")
         from nam.capture.output_gain import (
             volume_control,
             initialize_calibration,
@@ -269,7 +286,8 @@ class Workspace:
 
     @classmethod
     def create(cls, directory, name, audio=None):
-        directory = Path(directory).resolve()
+        from .storage import active, guarded
+        directory = guarded(directory, active().mounts).resolve()
         directory.mkdir(parents=True, exist_ok=True)
         if (directory / "capture_project.json").exists():
             raise ValueError("This folder already contains a project. Open it instead.")
@@ -319,6 +337,8 @@ class Workspace:
         return workspace
 
     def save(self):
+        from .storage import active, guarded
+        guarded(self.directory, active().mounts)
         self.preferences["draft_controls"] = self.draft_controls
         atomic_write_json(self.directory / "paranam.json", self.preferences)
         save_project(self.project, self.directory)

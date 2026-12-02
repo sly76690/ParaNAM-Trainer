@@ -78,6 +78,9 @@ def atomic_bytes(path, content):
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temp, path)
+        if os.name != "nt":
+            from nam.capture.project import _sync_directory
+            _sync_directory(path.parent)
     finally:
         Path(temp).unlink(missing_ok=True)
 

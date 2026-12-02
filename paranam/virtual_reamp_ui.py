@@ -306,8 +306,8 @@ class VirtualReampPage(QWidget):
             )
 
     def choose_destination(self):
-        path = self.owner.choose_project_directory(
-            "Choose empty or resumable derived destination", project=True
+        path = self.owner.choose_storage_directory(
+            "Choose empty or resumable derived destination", "datasets"
         )
         if path:
             self.destination.setText(path)

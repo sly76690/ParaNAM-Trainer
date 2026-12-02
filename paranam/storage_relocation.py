@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
+import sys
+import errno
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -13,7 +14,6 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import storage
-from .sly_library import sha256
 
 
 def check(cancel):
@@ -85,13 +85,46 @@ def inspect(library, cancel=None, progress=None):
     affected = {
         c["project"] for c in data["captures"].values() if c["asset"] not in available
     }
+    offline_projects = []
+    for identity, project in data["projects"].items():
+        check(cancel)
+        try:
+            root = storage.guarded(project["directory"], library.profile.mounts)
+            if not (root / "capture_project.json").is_file():
+                offline_projects.append(identity)
+        except OSError:
+            offline_projects.append(identity)
+    selections = {}
+    folder = library.catalog.parent / "selections"
+    for recipe in sorted(folder.glob("*.json")):
+        check(cancel)
+        try:
+            saved = json.loads(storage.contained(folder, recipe.name).read_bytes())
+            for row in saved["captures"]:
+                capture = data["captures"][row["capture"]]
+                if (row["asset"], row["project"]) != (
+                    capture["asset"],
+                    capture["project"],
+                ):
+                    raise ValueError("Selection does not match registered capture")
+                if capture["asset"] not in available:
+                    raise ValueError("Selection audio unavailable")
+            selections[recipe.name] = "valid"
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            selections[recipe.name] = str(error)
     return dict(
         projects=len(data["projects"]),
         captures=len(data["captures"]),
         assets=len(data["assets"]),
         references=count,
         valid=sum(r["status"] == "valid" for r in rows),
+        missing=sum(r["status"] == "missing" for r in rows),
+        incorrect=sum(r["status"] == "wrong hash" for r in rows),
+        unavailable=sum(r["status"].startswith("unavailable") for r in rows),
+        alternatives=sum(r["alternative"] for r in rows),
         affected_projects=sorted(affected),
+        offline_project_directories=offline_projects,
+        selections=selections,
         rows=rows,
     )
 
@@ -107,6 +140,7 @@ class Plan:
     after: bytes
     errors: tuple
     profile: str
+    warnings: tuple
 
 
 def mappings(pairs):
@@ -137,14 +171,18 @@ def mappings(pairs):
     return sorted(result.items(), key=lambda p: len(p[0].parts), reverse=True)
 
 
-def build(library, pairs, mode="Relocation Only", cancel=None, progress=None):
+def build(
+    library, pairs, mode="Relocation Only", cancel=None, progress=None, *, _scan=None
+):
     if mode not in ("Relocation Only", "Copy & Relocate"):
         raise ValueError("Unknown relocation mode")
     pairs = mappings(pairs)
     raw = library.read_bytes()
     data = library.decode(raw)
     changes, files, errors = [], {}, []
-    scan = Scan(cancel)
+    scan = _scan or Scan(cancel)
+    if not os.access(library.catalog.parent, os.W_OK | os.X_OK):
+        errors.append(f"Catalogue directory is not writable: {library.catalog.parent}")
 
     def target(value):
         p = Path(value)
@@ -157,6 +195,7 @@ def build(library, pairs, mode="Relocation Only", cancel=None, progress=None):
 
     def verify(src, dst, digest):
         check(cancel)
+        validate_destination(dst, pairs, library)
         if dst in files and files[dst][1] != digest:
             raise ValueError(f"Conflicting destination: {dst}")
         if dst.exists():
@@ -207,13 +246,20 @@ def build(library, pairs, mode="Relocation Only", cancel=None, progress=None):
                 progress(done, total)
         asset["locations"] = list(dict.fromkeys(updated))
 
-    destinations = {}
+    warnings = []
+    destinations = {
+        Path(p["directory"]): Path(p["directory"])
+        for p in data["projects"].values()
+        if target(p["directory"]) is None
+    }
     for project in data["projects"].values():
         src = Path(project["directory"])
         dst = target(src)
         if dst is None:
             continue
         try:
+            if src.is_symlink():
+                raise ValueError(f"Review symbolic project directory: {src}")
             if dst in destinations and destinations[dst] != src:
                 raise ValueError(f"Different projects map to the same directory: {dst}")
             destinations[dst] = src
@@ -229,7 +275,7 @@ def build(library, pairs, mode="Relocation Only", cancel=None, progress=None):
                     raise ValueError(
                         "Training instances require their native relocation workflow"
                     )
-                for file in src.rglob("*"):
+                for file in sorted(src.rglob("*")):
                     check(cancel)
                     if file.is_symlink() or not file.resolve().is_relative_to(src):
                         raise ValueError(f"Review symbolic link: {file}")
@@ -244,14 +290,50 @@ def build(library, pairs, mode="Relocation Only", cancel=None, progress=None):
             active += [
                 entry.get("capture_input") for entry in metadata.get("entries", [])
             ]
-            for value in filter(None, active):
-                if Path(value).is_absolute():
-                    raise ValueError(
-                        f"Project has an absolute input. Rebase with its native workflow: {value}"
-                    )
-                path = storage.contained(dst, value)
-                if path not in files and not path.is_file():
+            # data.json is consumed directly by native training. Only inspect
+            # active WAV fields, leaving receipts and other metadata untouched.
+            dataset = storage.contained(
+                src if mode == "Copy & Relocate" else dst, "data.json"
+            )
+            if dataset.is_file():
+                document = json.loads(dataset.read_bytes())
+                for split in ("train", "validation"):
+                    for row in document.get(split) or []:
+                        active.extend(row.get(k) for k in ("x_path", "y_path"))
+            for value in dict.fromkeys(filter(None, active)):
+                relative = Path(value)
+                if relative.is_absolute():
+                    if not relative.is_relative_to(dst):
+                        raise ValueError(
+                            f"Project has an external active path. Review its native migration: {value}"
+                        )
+                    relative = relative.relative_to(dst)
+                path = storage.contained(dst, relative)
+                if path in files:
+                    continue
+                if not path.is_file():
                     raise ValueError(f"Project input missing: {path}")
+                source_input = storage.contained(src, relative)
+                if source_input.is_file():
+                    verify(source_input, path, scan.digest(source_input))
+                else:
+                    warnings.append(
+                        f"Input available without an independent source hash: {path}"
+                    )
+            if mode == "Relocation Only":
+                if (dst / "training").is_dir():
+                    warnings.append(
+                        f"Existing frozen jobs keep their own paths: {dst / 'training'}"
+                    )
+                checkpoint = dst / "virtual-reamp-job.json"
+                if (
+                    checkpoint.exists()
+                    or (src / checkpoint.name).exists()
+                    or metadata.get("user_metadata", {}).get("virtual_reamp")
+                ):
+                    from .virtual_project_migration import validate_project
+
+                    validate_project(dst, allow_metadata_edits=True)
             project["directory"] = str(dst)
             changes.append((str(src), str(dst), project["metadata_sha256"]))
         except InterruptedError:
@@ -278,6 +360,7 @@ def build(library, pairs, mode="Relocation Only", cancel=None, progress=None):
         json.dumps(data, ensure_ascii=False, indent=2).encode(),
         tuple(errors),
         library.profile.name,
+        tuple(warnings),
     )
 
 
@@ -297,11 +380,15 @@ def apply(library, plan, *, confirmed=False, cancel=None, progress=None):
         or plan.catalogue != str(library.catalog)
     ):
         raise ValueError("A verified, explicitly confirmed plan is required")
+    storage.guarded(library.catalog, library.profile.mounts)
     with storage.locked(library.catalog.with_suffix(".lock")):
         raw = library.read_bytes()
         if hashlib.sha256(raw).hexdigest() != plan.before:
             raise ValueError("Catalogue changed since preview")
-        verified = build(library, plan.mappings, plan.mode, cancel, progress)
+        scan = Scan(cancel)
+        verified = build(
+            library, plan.mappings, plan.mode, cancel, progress, _scan=scan
+        )
         if verified != plan:
             raise ValueError("Storage changed since preview")
         folder = journal(library) / uuid4().hex
@@ -313,6 +400,8 @@ def apply(library, plan, *, confirmed=False, cancel=None, progress=None):
             mode=plan.mode,
             mappings=[[str(o), str(n)] for o, n in plan.mappings],
             changes=plan.changes,
+            warnings=plan.warnings,
+            verified_files=[dict(path=str(d), sha256=h) for _, d, h in plan.files],
             before=plan.before,
             after=hashlib.sha256(plan.after).hexdigest(),
             status="prepared",
@@ -325,33 +414,22 @@ def apply(library, plan, *, confirmed=False, cancel=None, progress=None):
 
         log()
         try:
-            scan = Scan(cancel)
             for i, (src, dst, digest) in enumerate(plan.files, 1):
                 check(cancel)
                 validate_destination(dst, plan.mappings, library)
                 if not dst.exists() and plan.mode == "Copy & Relocate":
                     dst.parent.mkdir(parents=True, exist_ok=True)
-                    with tempfile.NamedTemporaryFile(
-                        dir=dst.parent, prefix=".relocate-"
-                    ) as staged:
-                        with src.open("rb") as incoming:
-                            while block := incoming.read(1024 * 1024):
-                                check(cancel)
-                                staged.write(block)
-                        staged.flush()
-                        os.fsync(staged.fileno())
-                        if scan.digest(Path(staged.name)) != digest:
-                            raise ValueError(f"Copy failed SHA-256: {src}")
-                        validate_destination(dst, plan.mappings, library)
-                        # Atomic publication with no overwrite, even if a competing
-                        # writer created the destination after preview.
-                        os.link(staged.name, dst)
+                    copy_verified(
+                        src, dst, digest, scan, cancel, plan.mappings, library
+                    )
                 if scan.digest(dst) != digest:
                     raise ValueError(f"Destination failed verification: {dst}")
                 if progress:
                     progress(i, len(plan.files))
-            for _, dst, _ in plan.files:
+            for _, dst, digest in plan.files:
                 validate_destination(dst, plan.mappings, library)
+                if scan.digest(dst) != digest:
+                    raise ValueError(f"Destination changed: {dst}")
             candidate = library.decode(plan.after)
             moved = {dst for _, dst, _ in plan.changes}
             for project in candidate["projects"].values():
@@ -378,6 +456,44 @@ def apply(library, plan, *, confirmed=False, cancel=None, progress=None):
         return folder
 
 
+def publish_new(staged, destination):
+    if os.name == "nt":
+        os.rename(staged, destination)  # Windows refuses an existing target.
+        return
+    if sys.platform == "darwin":
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        rename = libc.renamex_np
+        rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        if (
+            rename(os.fsencode(staged), os.fsencode(destination), 0x4) == 0
+        ):  # RENAME_EXCL
+            return
+        error = ctypes.get_errno()
+        if error not in (errno.ENOTSUP, errno.EINVAL, errno.ENOSYS):
+            raise OSError(error, os.strerror(error), destination)
+    os.link(staged, destination)
+
+
+def copy_verified(src, dst, digest, scan, cancel, pairs, library):
+    fd, filename = tempfile.mkstemp(dir=dst.parent, prefix=".relocate-")
+    staged = Path(filename)
+    try:
+        with os.fdopen(fd, "wb") as stream, src.open("rb") as incoming:
+            while block := incoming.read(1024 * 1024):
+                check(cancel)
+                stream.write(block)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if scan.digest(staged) != digest:
+            raise ValueError(f"Copy failed SHA-256: {src}")
+        validate_destination(dst, pairs, library)
+        publish_new(staged, dst)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def validate_destination(dst, pairs, library):
     for _, root in pairs:
         if dst.is_relative_to(root):
@@ -395,16 +511,20 @@ def restore(library, folder, *, confirmed=False):
     folder = Path(folder)
     if not confirmed or folder.resolve().parent != journal(library).resolve():
         raise ValueError("Confirm a backup from this catalogue")
+    storage.guarded(library.catalog, library.profile.mounts)
     with storage.locked(library.catalog.with_suffix(".lock")):
         report = json.loads((folder / "report.json").read_bytes())
         raw = (folder / "before.json").read_bytes()
+        current = library.read_bytes()
         if (
             hashlib.sha256(raw).hexdigest() != report["before"]
-            or hashlib.sha256(library.read_bytes()).hexdigest() != report["after"]
+            or hashlib.sha256(current).hexdigest() != report["after"]
         ):
             raise ValueError("Backup or current catalogue changed. Restore refused.")
         library.decode(raw)
+        storage.atomic_bytes(folder / "before-restore.json", current)
         storage.atomic_bytes(library.catalog, raw)
+        report["restored_at"] = datetime.now(timezone.utc).isoformat()
         report["status"] = "restored"
         storage.atomic_bytes(
             folder / "report.json", json.dumps(report, indent=2).encode()

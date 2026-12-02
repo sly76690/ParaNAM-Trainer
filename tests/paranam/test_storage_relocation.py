@@ -9,6 +9,7 @@ import pytest
 from paranam import storage
 from paranam import storage_relocation as relocation
 from paranam.sly_library import CaptureLibrary, default_data_root, sha256
+from tests.paranam.test_sly_capture_manager import native
 
 
 @pytest.fixture(autouse=True)
@@ -217,7 +218,7 @@ def test_copy_failure_and_readonly(rig, monkeypatch):
     def fail(*args):
         raise OSError("disconnected")
 
-    monkeypatch.setattr(os, "link", fail)
+    monkeypatch.setattr(relocation, "publish_new", fail)
     with pytest.raises(OSError, match="disconnected"):
         relocation.apply(lib, plan, confirmed=True)
     assert lib.read_bytes() == raw
@@ -225,20 +226,167 @@ def test_copy_failure_and_readonly(rig, monkeypatch):
     assert list(relocation.journal(lib).glob("*/before.json"))
 
 
-def test_dialog_opens_with_existing_catalogue(rig, qapp):
+def test_dialog_opens_with_existing_catalogue(rig, qapp, monkeypatch):
     from paranam.storage_ui import StorageDialog
 
-    lib, *_ = rig
+    lib, source, dest, ids, _ = rig
     storage.save(storage.Profile("Test", "Local", str(lib.root)))
     dialog = StorageDialog()
     assert dialog.tabs.count() == 4
     assert not dialog.commit.isEnabled()
-    dialog.inspect()
     from time import monotonic
 
-    end = monotonic() + 10
-    while dialog.worker and monotonic() < end:
-        qapp.processEvents()
-    assert dialog.worker is None
-    assert '"valid": 1' in dialog.status.text()
+    def wait():
+        end = monotonic() + 10
+        while dialog.worker and monotonic() < end:
+            qapp.processEvents()
+        assert dialog.worker is None
+
+    wait()
+    dialog.inspect()
+    wait()
+    assert "valid: 1" in dialog.status.text()
+    from PySide6.QtWidgets import QTableWidgetItem
+
+    shutil.copytree(source, dest, dirs_exist_ok=True)
+    dialog.map.insertRow(0)
+    for col, root in enumerate((source, dest)):
+        dialog.map.setItem(0, col, QTableWidgetItem(str(root)))
+    dialog.analyze()
+    wait()
+    assert dialog.commit.isEnabled()
+    monkeypatch.setattr(dialog, "confirm", lambda _: True)
+    dialog.apply()
+    wait()
+    assert dialog.history.count() == 1
+    assert lib.resolve(ids[0]).is_relative_to(dest)
+    dialog.restore()
+    wait()
+    assert lib.resolve(ids[0]).is_relative_to(source)
     dialog.close()
+
+
+def test_symlink_escape_is_rejected(rig, tmp_path):
+    lib, source, dest, *_ = rig
+    (dest / "Été").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError, match="outside"):
+        relocation.build(lib, [(source, dest)])
+
+
+def test_native_project_opens_after_relocation(tmp_path, workspace):
+    from paranam.workspace import Workspace
+
+    # A native project's owned inputs and captured entries travel together.
+    native = workspace.directory
+    source = native.parent / "source"
+    source.mkdir()
+    native = native.rename(source / native.name)
+    dest = tmp_path / "destination"
+    dest.mkdir()
+    library = CaptureLibrary(tmp_path / "central")
+    library.register_project(native)
+    plan = relocation.build(library, [(source, dest)], "Copy & Relocate")
+    assert not plan.errors
+    relocation.apply(library, plan, confirmed=True)
+    source.rename(source.with_suffix(".offline"))
+    reopened = Workspace(dest / native.name)
+    assert reopened.project.name == workspace.project.name
+    assert (reopened.directory / reopened.project.train_input).is_file()
+
+
+def test_virtual_receipts_survive_catalogue_relocation(tmp_path, native):
+    from tests.paranam.test_virtual_project_migration import completed_without_rendering
+    from paranam.virtual_project_migration import validate_project
+
+    # Use the same synthetic native rig as the virtual migration validator.
+    source = tmp_path / "source"
+    source.mkdir()
+    from paranam.workspace import Workspace
+
+    rig = Workspace(native.directory.rename(source / native.directory.name))
+    completed_without_rendering(rig)
+    dst = tmp_path / "new"
+    shutil.copytree(source, dst)
+    lib = CaptureLibrary(tmp_path / "central")
+    ids = lib.register_project(rig.directory)
+    plan = relocation.build(lib, [(source, dst)])
+    relocation.apply(lib, plan, confirmed=True)
+    source.rename(source.with_suffix(".offline"))
+    moved = dst / rig.directory.name
+    assert validate_project(moved)["captures"] == 1
+    assert lib.resolve(ids[0]).is_relative_to(moved)
+
+
+def test_failed_catalogue_replace_preserves_backup(rig, monkeypatch):
+    lib, source, dest, *_ = rig
+    shutil.copytree(source, dest, dirs_exist_ok=True)
+    plan = relocation.build(lib, [(source, dest)])
+    before = lib.read_bytes()
+    write = storage.atomic_bytes
+
+    def fail_catalogue(path, content):
+        if path == lib.catalog:
+            raise OSError("Connection lost")
+        write(path, content)
+
+    monkeypatch.setattr(storage, "atomic_bytes", fail_catalogue)
+    with pytest.raises(OSError, match="Connection lost"):
+        relocation.apply(lib, plan, confirmed=True)
+    assert lib.read_bytes() == before
+    (backup,) = relocation.journal(lib).glob("*/before.json")
+    assert backup.read_bytes() == before
+    assert (
+        json.loads(backup.with_name("report.json").read_bytes())["status"]
+        == "verify publication"
+    )
+
+
+def test_cancel_after_first_copy_never_publishes_index(rig):
+    lib, source, dest, *_ = rig
+    before = lib.read_bytes()
+    plan = relocation.build(lib, [(source, dest)], "Copy & Relocate")
+
+    def cancel():
+        return (dest / "Été" / "a.wav").is_file()
+
+    with pytest.raises(InterruptedError):
+        relocation.apply(lib, plan, confirmed=True, cancel=cancel)
+    assert lib.read_bytes() == before
+    assert (source / "Été" / "a.wav").is_file()
+    (report,) = relocation.journal(lib).glob("*/report.json")
+    assert json.loads(report.read_bytes())["status"] == "aborted"
+    relocation.apply(
+        lib, relocation.build(lib, [(source, dest)], "Copy & Relocate"), confirmed=True
+    )
+
+
+def test_locked_catalogue_preserves_owner_lock(rig):
+    lib, source, dest, *_ = rig
+    shutil.copytree(source, dest, dirs_exist_ok=True)
+    plan = relocation.build(lib, [(source, dest)])
+    lock = lib.catalog.with_suffix(".lock")
+    lock.write_text("another client")
+    with pytest.raises(FileExistsError):
+        relocation.apply(lib, plan, confirmed=True)
+    assert lock.read_text() == "another client"
+
+
+def test_identical_names_and_content_remain_distinct(rig):
+    lib, source, dest, ids, _ = rig
+    shutil.copytree(source, dest, dirs_exist_ok=True)
+    other = lib.register_project(dest / "Été")
+    assert set(other).isdisjoint(ids)
+    assert len(lib.read()["projects"]) == 2
+
+
+def test_corrupt_native_input_blocks_relocation(tmp_path, workspace):
+    lib = CaptureLibrary(tmp_path / "central")
+    source = tmp_path / "source"
+    source.mkdir()
+    project = workspace.directory.rename(source / workspace.directory.name)
+    lib.register_project(project)
+    destination = tmp_path / "destination"
+    shutil.copytree(source, destination)
+    (destination / project.name / workspace.project.train_input).write_bytes(b"corrupt")
+    plan = relocation.build(lib, [(source, destination)])
+    assert any("Incorrect SHA-256" in error for error in plan.errors)

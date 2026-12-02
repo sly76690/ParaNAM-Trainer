@@ -92,7 +92,7 @@ class StorageDialog(QDialog):
         buttons = QHBoxLayout()
         self.button(buttons, "Reset fields", self.reset_paths)
         self.button(buttons, "Save and activate profile", self.save)
-        self.button(buttons, "Refresh availability", self.load_profile)
+        self.button(buttons, "Refresh availability", self.check_availability)
         self.button(buttons, "Initialize new catalogue…", self.initialize)
         fields.addRow(buttons)
         self.names.currentTextChanged.connect(self.load_profile)
@@ -178,13 +178,34 @@ class StorageDialog(QDialog):
         self.kind.setCurrentText(profile.kind)
         for key, field in self.paths.items():
             field.setText(profile.root if key == "root" else profile.paths.get(key, ""))
-            try:
-                field.setPlaceholderText(str(profile.path(key)))
-            except OSError:
-                field.setPlaceholderText("")
-            self.states[key].setText(profile.status(key))
+            root = Path(profile.root) if profile.root else storage.default_root()
+            field.setPlaceholderText(
+                str(root if key == "root" else root / storage.FOLDERS[key])
+            )
+            self.states[key].setText("Checking…")
         for key, field in self.alts.items():
             field.setText("|".join(profile.alternatives.get(key, [])))
+
+        self.check_availability()
+
+    def check_availability(self):
+        profile = self.items[self.names.currentText()]
+        roles = tuple(self.paths)
+
+        def probe(cancel, progress):
+            statuses = {}
+            for i, role in enumerate(roles, 1):
+                relocation.check(cancel)
+                statuses[role] = profile.status(role)
+                progress(i, len(roles))
+            return statuses
+
+        def display(statuses):
+            for role, status in statuses.items():
+                self.states[role].setText(status)
+            self.status.setText("Storage availability updated.")
+
+        self.start(probe, display)
 
     def reset_paths(self):
         for field in [*self.paths.values(), *self.alts.values()]:
@@ -292,7 +313,11 @@ class StorageDialog(QDialog):
         self.plan = plan
         self.preview.setPlainText(
             "\n".join(
-                [*plan.errors, *(f"{src} → {dst}  {h}" for src, dst, h in plan.changes)]
+                [
+                    *plan.errors,
+                    *plan.warnings,
+                    *(f"{src} → {dst}  {h}" for src, dst, h in plan.changes),
+                ]
             )
         )
         self.commit.setEnabled(bool(plan.changes) and not plan.errors)
@@ -323,7 +348,15 @@ class StorageDialog(QDialog):
 
     def inspected(self, result):
         self.lines = [json.dumps(row, ensure_ascii=False) for row in result.pop("rows")]
-        self.status.setText(json.dumps(result, ensure_ascii=False))
+        selections = result.pop("selections")
+        self.lines.extend(
+            f"Selection {name}: {value}" for name, value in selections.items()
+        )
+        for label in ("affected_projects", "offline_project_directories"):
+            self.lines.extend(f"{label}: {pid}" for pid in result.pop(label))
+        self.status.setText(
+            " · ".join(f"{key}: {value}" for key, value in result.items())
+        )
         self.filter_rows()
 
     def filter_rows(self, *_):

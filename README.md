@@ -5,6 +5,8 @@ Organisation, bibliothèque de captures et archives : [ORGANIZATION_SLY.md](ORGA
 Changements : [CHANGELOG_SLY.md](CHANGELOG_SLY.md).
 Virtual Reamp & Model Fusion : [guide hors ligne](VIRTUAL_REAMP.md).
 
+[Storage & Relocation Manager — profils, migration et retour arrière](docs/STORAGE_RELOCATION.md).
+
 # ParaNAM Trainer
 
 Capture your gear, train a model, and compare it with the real rig in one desktop app.

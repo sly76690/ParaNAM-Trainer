@@ -64,9 +64,27 @@ class UIPreferences:
             self.remember_directory(directory, is_directory=True)
 
     def choose_project_directory(self, title, *, project=False):
-        path = QFileDialog.getExistingDirectory(self, title, self.projects_directory())
+        try:
+            path = QFileDialog.getExistingDirectory(self, title, self.projects_directory())
+        except OSError as error:
+            self.notify_error(error)
+            return ""
         self.remember_project_directory(path, project=project)
         return path
+
+    def choose_storage_directory(self, title, role):
+        from . import storage
+        if not storage.config_file().exists():
+            return self.choose_project_directory(title, project=True)
+        try:
+            root = storage.active().path(role)
+            selected = QFileDialog.getExistingDirectory(self, title, str(root))
+            if selected:
+                storage.guarded(selected, storage.active().mounts)
+            return selected
+        except OSError as error:
+            self.notify_error(error)
+            return ""
 
     def remember_directory(self, path, is_directory=False):
         if path:

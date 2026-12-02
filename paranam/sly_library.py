@@ -14,6 +14,8 @@ import shutil
 import tempfile
 from uuid import uuid4
 
+from . import storage
+
 
 def sha256(path):
     result = hashlib.sha256()
@@ -23,7 +25,6 @@ def sha256(path):
     return result.hexdigest()
 
 
-from . import storage
 
 
 def default_data_root():
