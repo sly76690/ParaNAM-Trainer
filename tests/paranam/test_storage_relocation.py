@@ -433,3 +433,32 @@ def test_native_dataset_and_offline_input_bound_to_preview(tmp_path, workspace):
     with pytest.raises(ValueError, match="changed since preview"):
         relocation.apply(lib, plan, confirmed=True)
     assert lib.read_bytes() == before
+
+
+def test_virtual_descriptive_reconciliation(tmp_path, native):
+    from tests.paranam.test_virtual_project_migration import completed_without_rendering
+    from paranam.virtual_project_migration import validate_project
+    from paranam.workspace import Workspace
+
+    source = tmp_path / 'source'
+    source.mkdir()
+    rig = Workspace(native.directory.rename(source / native.directory.name))
+    completed_without_rendering(rig)
+    lib = CaptureLibrary(tmp_path / 'central')
+    ids = lib.register_project(rig.directory)
+    before = lib.read_bytes()
+    path = rig.directory / 'capture_project.json'
+    raw = json.loads(path.read_bytes())
+    raw['user_metadata']['name'] = 'Reviewed fusion'
+    path.write_text(json.dumps(raw))
+    dst = tmp_path / 'new'
+    shutil.copytree(source, dst)
+    plan = relocation.build(lib, [(source, dst)])
+    assert not plan.errors, plan.errors
+    assert len(plan.reconciliations) == 1
+    history = relocation.apply(lib, plan, confirmed=True, reconcile_confirmed=True)
+    moved = dst / rig.directory.name
+    assert validate_project(moved, allow_metadata_edits=True)['captures'] == 1
+    assert lib.resolve(ids[0]).is_relative_to(moved)
+    relocation.restore(lib, history, confirmed=True)
+    assert lib.read_bytes() == before

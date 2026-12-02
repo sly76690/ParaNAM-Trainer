@@ -54,3 +54,21 @@ Pour revenir à l’index précédent, sélectionnez l’opération dans **Migra
 - Les contrôles de montage détectent notamment un dossier ordinaire remplaçant le montage attendu. Un autre partage réellement monté au même chemin doit aussi être identifié par l’utilisateur. Les contrôles SHA-256 portent sur le contenu. Les statuts d’accès et d’espace affichés sont des instantanés.
 
 Les tests automatisés, leurs résultats et les contrôles à effectuer sur le partage réel sont détaillés dans le [rapport de vérification](STORAGE_RELOCATION_TESTS.md).
+
+## Réconciliation descriptive (Relocation Only)
+
+Si le JSON a changé depuis son enregistrement, l'analyse peut proposer une
+réconciliation limitée à des changements de chaînes existantes dans
+`user_metadata.gear_model`, `gear_type`, `name` et `notes`. Le fichier local
+indépendant doit être disponible et strictement identique à la destination.
+Tout autre changement reste bloquant. Les projets Virtual Reamp doivent
+également passer le validateur natif et la vérification des dépendances.
+
+La prévisualisation affiche les valeurs avant/après et les empreintes. L'action
+Apply reviewed plan demande une confirmation spécifique des changements
+descriptifs, puis la confirmation habituelle. Les identifiants, captures,
+sélections et fichiers sources restent inchangés. Le journal conserve les
+changements et la sauvegarde complète précédente. La réconciliation est
+publiée avec le catalogue dans la même transaction ; toute modification entre
+analyse et publication invalide le plan lors des contrôles existants.
+Aucun contournement du SHA-256 ni modification du projet sur disque.

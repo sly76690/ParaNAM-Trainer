@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
+    QSizePolicy,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -50,7 +52,7 @@ class StorageDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Storage & Relocation Manager")
-        self.resize(960, 680)
+        self.resize(1200, 760)
         self.plan = self.worker = None
         self.tabs = QTabWidget()
         layout = QVBoxLayout(self)
@@ -61,6 +63,7 @@ class StorageDialog(QDialog):
         scroll.setWidget(form)
         self.tabs.addTab(scroll, "Storage paths")
         fields = QFormLayout(form)
+        fields.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.names = QComboBox()
         self.active_label = QLabel()
         fields.addRow("Active profile", self.active_label)
@@ -77,7 +80,9 @@ class StorageDialog(QDialog):
             line = QLineEdit()
             self.paths[role] = line
             row = QHBoxLayout()
-            row.addWidget(line)
+            line.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            line.textChanged.connect(line.setToolTip)
+            row.addWidget(line, 1)
             self.button(row, "Browse…", lambda _, field=line: self.pick(field))
             fields.addRow(role.title(), row)
             self.states[role] = QLabel()
@@ -101,7 +106,8 @@ class StorageDialog(QDialog):
         box = QVBoxLayout(page)
         self.map = QTableWidget(0, 2)
         self.map.setHorizontalHeaderLabels(["Previous directory", "New directory"])
-        self.map.horizontalHeader().setStretchLastSection(True)
+        self.map.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.map.itemChanged.connect(lambda item: item.setToolTip(item.text()) if item.toolTip() != item.text() else None)
         box.addWidget(self.map)
         row = QHBoxLayout()
         box.addLayout(row)
@@ -142,6 +148,7 @@ class StorageDialog(QDialog):
         self.button(box, "Refresh history", self.refresh_history)
         self.button(box, "Restore selected backup…", self.restore)
         self.progress = QProgressBar()
+        self.progress.setStyleSheet("QProgressBar::chunk { background-color: #27864a; }")
         layout.addWidget(self.progress)
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -275,6 +282,7 @@ class StorageDialog(QDialog):
     def start(self, fn, callback):
         if self.worker:
             return
+        self.failed = False
         self.worker = Worker(fn, self)
         self.tabs.setEnabled(False)
         self.cancel.setEnabled(True)
@@ -282,7 +290,7 @@ class StorageDialog(QDialog):
         self.status.setText("Working…")
         self.worker.progress.connect(self.advance)
         self.worker.result.connect(callback)
-        self.worker.error.connect(self.status.setText)
+        self.worker.error.connect(self.worker_failed)
         self.worker.finished.connect(self.worker_finished)
         self.worker.start()
 
@@ -295,7 +303,15 @@ class StorageDialog(QDialog):
         self.worker = None
         self.tabs.setEnabled(True)
         self.cancel.setEnabled(False)
-        self.advance(1, 1)
+        if self.failed:
+            self.progress.setRange(0, 1)
+            self.progress.setValue(0)
+        else:
+            self.advance(1, 1)
+
+    def worker_failed(self, message):
+        self.failed = True
+        self.status.setText(message)
 
     def analyze(self):
         self.invalidate()
@@ -316,6 +332,9 @@ class StorageDialog(QDialog):
                 [
                     *plan.errors,
                     *plan.warnings,
+                    *(f"RECONCILIATION — {pid}\n{path}\nSHA-256: {old} → {new}\n" +
+                      "\n".join(f"{key}: {before!r} → {after!r}" for key, before, after in fields)
+                      for pid, path, old, new, fields in plan.reconciliations),
                     *(f"{src} → {dst}  {h}" for src, dst, h in plan.changes),
                 ]
             )
@@ -325,13 +344,18 @@ class StorageDialog(QDialog):
 
     def apply(self):
         plan = self.plan
+        if plan and plan.reconciliations and not self.confirm(
+            "Accept the descriptive metadata changes shown in the reviewed plan?\n"
+            "The previous catalogue is preserved in migration history."
+        ):
+            return
         if plan and self.confirm(
             f"Apply {len(plan.changes)} changes to {plan.catalogue}?"
         ):
             self.invalidate()
             self.start(
                 lambda c, p: relocation.apply(
-                    CaptureLibrary(), plan, confirmed=True, cancel=c, progress=p
+                    CaptureLibrary(), plan, confirmed=True, reconcile_confirmed=bool(plan.reconciliations), cancel=c, progress=p
                 ),
                 self.applied,
             )

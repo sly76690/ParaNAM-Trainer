@@ -141,6 +141,46 @@ class Plan:
     errors: tuple
     profile: str
     warnings: tuple
+    reconciliations: tuple = ()
+
+
+DESCRIPTIVE_FIELDS = frozenset({"gear_model", "gear_type", "name", "notes"})
+
+
+def descriptive_diff(previous, current):
+    """Allow only explicit string-valued edits to top-level user_metadata."""
+    def canonical(value):
+        return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
+    if not isinstance(previous, dict) or not isinstance(current, dict):
+        raise ValueError("Invalid project metadata")
+    old = previous.get("user_metadata", {})
+    new = current.get("user_metadata", {})
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        raise ValueError("Invalid user_metadata")
+    def technical(document):
+        result = dict(document)
+        if "user_metadata" in result:
+            result["user_metadata"] = {
+                k: v for k, v in result["user_metadata"].items()
+                if k not in DESCRIPTIVE_FIELDS
+            }
+        return canonical(result)
+    if technical(previous) != technical(current):
+        raise ValueError("Technical project metadata changed; native review required")
+    changes = []
+    for key in sorted(DESCRIPTIVE_FIELDS):
+        if canonical(old.get(key)) != canonical(new.get(key)) or (key in old) != (key in new):
+            if (
+                key not in new
+                or not isinstance(new[key], str)
+                or (key in old and not isinstance(old[key], str))
+            ):
+                raise ValueError(f"Unsupported descriptive edit: {key}")
+            changes.append((key, old.get(key), new[key]))
+    if not changes:
+        raise ValueError("No eligible descriptive edits; strict hash required")
+    return tuple(changes)
 
 
 def mappings(pairs):
@@ -180,6 +220,7 @@ def build(
     raw = library.read_bytes()
     data = library.decode(raw)
     changes, files, errors = [], {}, []
+    reconciliations = []
     scan = _scan or Scan(cancel)
     if not os.access(library.catalog.parent, os.W_OK | os.X_OK):
         errors.append(f"Catalogue directory is not writable: {library.catalog.parent}")
@@ -252,7 +293,7 @@ def build(
         for p in data["projects"].values()
         if target(p["directory"]) is None
     }
-    for project in data["projects"].values():
+    for identity, project in data["projects"].items():
         src = Path(project["directory"])
         dst = target(src)
         if dst is None:
@@ -263,11 +304,28 @@ def build(
             if dst in destinations and destinations[dst] != src:
                 raise ValueError(f"Different projects map to the same directory: {dst}")
             destinations[dst] = src
-            verify(
-                src / "capture_project.json",
-                dst / "capture_project.json",
-                project["metadata_sha256"],
-            )
+            source_json = storage.contained(src, "capture_project.json")
+            target_json = storage.contained(dst, "capture_project.json")
+            expected = project["metadata_sha256"]
+            reconciliation = None
+            if mode == "Relocation Only" and target_json.is_file() and scan.digest(target_json) != expected:
+                # Never infer a new historical identity from a destination alone.
+                storage.guarded(source_json, library.profile.mounts)
+                actual = scan.digest(target_json)
+                if not source_json.is_file() or scan.digest(source_json) != actual:
+                    raise ValueError(f"Incorrect SHA-256: {target_json}; independent source must match")
+                payload = target_json.read_bytes()
+                if hashlib.sha256(payload).hexdigest() != actual:
+                    raise ValueError(f"Metadata changed during analysis: {target_json}")
+                current = json.loads(payload)
+                try:
+                    differences = descriptive_diff(project["metadata"], current)
+                except ValueError as error:
+                    raise ValueError(f"Incorrect SHA-256: {target_json}; {error}") from error
+                reconciliation = (identity, str(dst), expected, actual, differences)
+                project["metadata"] = current
+                project["metadata_sha256"] = actual
+            verify(source_json, target_json, project["metadata_sha256"])
             if mode == "Copy & Relocate":
                 if not src.is_dir():
                     raise ValueError(f"Project source is offline: {src}")
@@ -341,7 +399,25 @@ def build(
                 ):
                     from .virtual_project_migration import validate_project
 
-                    validate_project(dst, allow_metadata_edits=True)
+                    validation = validate_project(dst, allow_metadata_edits=True)
+                    if reconciliation:
+                        if set(validation["metadata_edits"]) - {"capture_project.json"}:
+                            raise ValueError("Other Virtual Reamp checkpoint files changed")
+                        # Bind the checkpoint and archived model bytes to the plan.
+                        job = json.loads(checkpoint.read_bytes())
+                        dependencies = [checkpoint.name, *job["project_files"]]
+                        dependencies += [
+                            str(Path("virtual_models") / (stage["sha256"] + Path(stage["model"]).suffix))
+                            for stage in job["config"]["stages"]
+                        ]
+                        for name in dict.fromkeys(dependencies):
+                            if name == "capture_project.json":
+                                continue
+                            dep = storage.contained(dst, name)
+                            original = storage.contained(src, name)
+                            verify(original, dep, scan.digest(original))
+            if reconciliation:
+                reconciliations.append(reconciliation)
             project["directory"] = str(dst)
             changes.append((str(src), str(dst), project["metadata_sha256"]))
         except InterruptedError:
@@ -369,6 +445,7 @@ def build(
         tuple(errors),
         library.profile.name,
         tuple(warnings),
+        tuple(reconciliations),
     )
 
 
@@ -380,9 +457,10 @@ def journal(library):
     )
 
 
-def apply(library, plan, *, confirmed=False, cancel=None, progress=None):
+def apply(library, plan, *, confirmed=False, reconcile_confirmed=False, cancel=None, progress=None):
     if (
         not confirmed
+        or (plan.reconciliations and not reconcile_confirmed)
         or plan.errors
         or not plan.changes
         or plan.catalogue != str(library.catalog)
@@ -409,6 +487,7 @@ def apply(library, plan, *, confirmed=False, cancel=None, progress=None):
             mappings=[[str(o), str(n)] for o, n in plan.mappings],
             changes=plan.changes,
             warnings=plan.warnings,
+            reconciliations=plan.reconciliations,
             verified_files=[dict(path=str(d), sha256=h) for _, d, h in plan.files],
             before=plan.before,
             after=hashlib.sha256(plan.after).hexdigest(),
