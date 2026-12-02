@@ -80,6 +80,7 @@ def atomic_bytes(path, content):
         os.replace(temp, path)
         if os.name != "nt":
             from nam.capture.project import _sync_directory
+
             _sync_directory(path.parent)
     finally:
         Path(temp).unlink(missing_ok=True)
@@ -104,12 +105,16 @@ class Profile:
     mounts: list = field(default_factory=list)
     alternatives: dict = field(default_factory=dict)
 
-    def path(self, role):
+    def configured_path(self, role):
         base = Path(self.root) if self.root else default_root()
-        return guarded(
-            base if role == "root" else self.paths.get(role) or base / FOLDERS[role],
-            self.mounts,
+        return (
+            base
+            if role == "root"
+            else Path(self.paths.get(role) or base / FOLDERS[role])
         )
+
+    def path(self, role):
+        return guarded(self.configured_path(role), self.mounts)
 
     def portable(self, path):
         for role in ("projects", "originals", "library", "root"):

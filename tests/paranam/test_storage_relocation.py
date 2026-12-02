@@ -390,3 +390,23 @@ def test_corrupt_native_input_blocks_relocation(tmp_path, workspace):
     (destination / project.name / workspace.project.train_input).write_bytes(b"corrupt")
     plan = relocation.build(lib, [(source, destination)])
     assert any("Incorrect SHA-256" in error for error in plan.errors)
+
+
+def test_hybrid_library_remains_usable_when_other_volume_is_offline(
+    rig, tmp_path, monkeypatch
+):
+    lib, source, _, ids, _ = rig
+    offline = tmp_path / "offline"
+    profile = storage.Profile(
+        "Hybrid",
+        "Hybrid",
+        str(offline),
+        {"library": str(lib.catalog.parent)},
+        [str(offline)],
+    )
+    monkeypatch.setattr(storage, "active", lambda: profile)
+    monkeypatch.setenv("PARANAM_SLY_DATA_ROOT", str(offline))
+    hybrid = CaptureLibrary()
+    assert hybrid.resolve(ids[0]) == source / "Été" / "a.wav"
+    assert hybrid.create_selection("Still available", ids).is_file()
+    assert not offline.exists()

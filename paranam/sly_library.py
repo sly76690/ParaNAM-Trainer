@@ -25,8 +25,6 @@ def sha256(path):
     return result.hexdigest()
 
 
-
-
 def default_data_root():
     return storage.active().path("root")
 
@@ -38,8 +36,8 @@ class CaptureLibrary:
             if root is None
             else storage.Profile(root=str(Path(root).resolve()))
         )
-        self.root = self.profile.path("root")
-        self.catalog = self.profile.path("library") / "index.json"
+        self.root = self.profile.configured_path("root")
+        self.catalog = self.profile.configured_path("library") / "index.json"
         self.managed = root is None and (
             storage.config_file().exists() or "PARANAM_SLY_DATA_ROOT" in os.environ
         )
@@ -70,7 +68,8 @@ class CaptureLibrary:
     def _edit(self):
         if self.managed:
             self.read_existing()
-        self.initialize()
+        else:
+            self.initialize()
         lock = self.catalog.with_suffix(".lock")
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         try:
@@ -221,6 +220,7 @@ class CaptureLibrary:
                 for identity in identities
             ]
             path = self.catalog.parent / "selections" / (uuid4().hex + ".json")
+            storage.guarded(path.parent, self.profile.mounts).mkdir(exist_ok=True)
             self._write(
                 path,
                 {
@@ -240,6 +240,9 @@ class CaptureLibrary:
         fingerprint = sha256(source)
         folder = self.profile.path("exports") / extension[1:].upper()
         with self._edit() as data:
+            storage.guarded(folder, self.profile.mounts).mkdir(
+                parents=True, exist_ok=True
+            )
             target = folder / (fingerprint + extension)
             if target.exists() and sha256(target) != fingerprint:
                 raise ValueError(
