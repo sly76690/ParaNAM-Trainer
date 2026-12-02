@@ -410,3 +410,26 @@ def test_hybrid_library_remains_usable_when_other_volume_is_offline(
     assert hybrid.resolve(ids[0]) == source / "Été" / "a.wav"
     assert hybrid.create_selection("Still available", ids).is_file()
     assert not offline.exists()
+
+
+def test_native_dataset_and_offline_input_bound_to_preview(tmp_path, workspace):
+    lib = CaptureLibrary(tmp_path / "central")
+    source = tmp_path / "source"
+    source.mkdir()
+    project = workspace.directory.rename(source / workspace.directory.name)
+    (project / "data.json").write_text('{"train":[],"validation":[]}')
+    lib.register_project(project)
+    destination = tmp_path / "destination"
+    shutil.copytree(source, destination)
+    target = destination / project.name
+    (target / "data.json").unlink()
+    assert relocation.build(lib, [(source, destination)]).errors
+    shutil.copy2(project / "data.json", target / "data.json")
+    source.rename(source.with_suffix(".offline"))
+    plan = relocation.build(lib, [(source, destination)])
+    assert plan.warnings and not plan.errors
+    before = lib.read_bytes()
+    (target / workspace.project.train_input).write_bytes(b"changed after preview")
+    with pytest.raises(ValueError, match="changed since preview"):
+        relocation.apply(lib, plan, confirmed=True)
+    assert lib.read_bytes() == before

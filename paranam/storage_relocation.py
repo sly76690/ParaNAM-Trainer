@@ -292,9 +292,16 @@ def build(
             ]
             # data.json is consumed directly by native training. Only inspect
             # active WAV fields, leaving receipts and other metadata untouched.
-            dataset = storage.contained(
-                src if mode == "Copy & Relocate" else dst, "data.json"
-            )
+            source_dataset = storage.contained(src, "data.json")
+            target_dataset = storage.contained(dst, "data.json")
+            dataset = source_dataset if mode == "Copy & Relocate" else target_dataset
+            if source_dataset.is_file():
+                verify(source_dataset, target_dataset, scan.digest(source_dataset))
+            elif target_dataset.is_file():
+                verify(source_dataset, target_dataset, scan.digest(target_dataset))
+                warnings.append(
+                    f"Dataset has no independent source hash: {target_dataset}"
+                )
             if dataset.is_file():
                 document = json.loads(dataset.read_bytes())
                 for split in ("train", "validation"):
@@ -317,6 +324,7 @@ def build(
                 if source_input.is_file():
                     verify(source_input, path, scan.digest(source_input))
                 else:
+                    verify(source_input, path, scan.digest(path))
                     warnings.append(
                         f"Input available without an independent source hash: {path}"
                     )
