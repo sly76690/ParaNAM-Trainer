@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
     QProgressBar,
 )
 
+from .capture_tracker_matrix import CaptureTrackerMatrix
+
 from .capture_tracker import (
     capture_rows,
     summarize,
@@ -85,6 +87,9 @@ class CaptureTrackerPage(QWidget):
         refresh.clicked.connect(self.refresh)
         layout.addWidget(refresh)
 
+        self.coverage_matrix = CaptureTrackerMatrix(self)
+        layout.addWidget(self.coverage_matrix)
+
         self.table = QTableWidget()
         self.table.setColumnCount(5)
         self.table.setHorizontalHeaderLabels([
@@ -114,6 +119,7 @@ class CaptureTrackerPage(QWidget):
 
     def refresh(self):
         workspace = self.wizard.workspace
+        self.coverage_matrix.set_workspace(workspace)
 
         if workspace is None:
             self.description.setText("Open a project first.")
@@ -168,7 +174,7 @@ class CaptureTrackerPage(QWidget):
                     f" | Covered: {result['covered']:,}"
                     f" / {result['allowed']:,}"
                     f" | Missing: {result['missing']:,}"
-                    f" | Physical: {result['captured']:,}"
+                    f" | Recorded: {result['captured']:,}"
                     f" | Synthetic: {result['synthetic']:,}"
                 )
 
@@ -183,6 +189,11 @@ class CaptureTrackerPage(QWidget):
                     "Parameter coverage: static project"
                 )
                 self.axes.clear()
+
+            self.table.setColumnWidth(0, 100)
+            self.table.setColumnWidth(1, 280)
+            self.table.setColumnWidth(2, 120)
+            self.table.setColumnWidth(3, 110)
 
             self.table.setSortingEnabled(False)
 
@@ -205,7 +216,12 @@ class CaptureTrackerPage(QWidget):
                     columns = (
                         row["split"].title(),
                         params,
-                        row["state"].replace("_", " ").title(),
+                        (
+                            "Virtual"
+                            if row.get("virtual")
+                            and row["state"] == "captured"
+                            else row["state"].replace("_", " ").title()
+                        ),
                         audio,
                         row["path"],
                     )

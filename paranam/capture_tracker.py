@@ -46,6 +46,7 @@ def capture_rows(workspace):
             "native_status": entry.status,
             "classification": classification,
             "synthetic": entry.synthetic_mute,
+            "virtual": "virtual_reamp" in entry.user_metadata,
             "file_exists": exists,
         })
 
