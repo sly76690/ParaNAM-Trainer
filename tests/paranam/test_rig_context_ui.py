@@ -53,9 +53,9 @@ def create_context(dialog):
 
     dialog.new_context()
     dialog.name.setText("TriAxis Yellow II")
-    dialog.hardware.setPlainText(
-        '[{"make":"Mesa Boogie","model":"TriAxis"}]'
-    )
+    dialog.hardware.set_hardware([
+        {"make": "Mesa Boogie", "model": "TriAxis"}
+    ])
     dialog.parameters.add_parameter("Bass", "Fixed", 5.5)
 
     with patch.object(
@@ -274,3 +274,129 @@ def test_duplicate_parameters_rejected(dialog):
 
     with pytest.raises(ValueError, match="Duplicate"):
         dialog.parameters.settings()
+
+
+def test_multiple_hardware_roundtrip(dialog):
+
+    dialog.new_context()
+    dialog.name.setText("TriAxis and 290")
+
+    devices = [
+        {
+            "make": "Mesa Boogie",
+            "model": "TriAxis",
+            "serial": "T1340",
+            "firmware": "V1",
+            "mode": "Lead 2 Yellow",
+            "type": "preamp",
+        },
+        {
+            "make": "Mesa Boogie",
+            "model": "2:90",
+            "type": "poweramp",
+            "mode": "Deep",
+            "custom_metadata": {"virtual": True},
+        },
+    ]
+
+    dialog.hardware.set_hardware(devices)
+
+    chain = [
+        "Apollo Twin X",
+        "Palmer River",
+        "TriAxis",
+        {
+            "name": "Virtual 2:90",
+            "sha256": "test-fingerprint",
+        },
+    ]
+
+    dialog.chain.set_chain(chain)
+
+    with patch.object(
+        QMessageBox, "question",
+        return_value=QMessageBox.StandardButton.Yes
+    ), patch.object(
+        QMessageBox, "warning",
+        side_effect=AssertionError("Unexpected warning")
+    ):
+        dialog.save_button.click()
+
+    restored = dialog.registry.load(
+        dialog.current.context_id
+    )
+
+    assert restored.hardware == devices
+    assert restored.signal_chain == chain
+    assert dialog.hardware.hardware() == devices
+    assert dialog.chain.chain() == chain
+
+
+def test_signal_chain_reordering(dialog):
+
+    dialog.chain.set_chain(["A", "B", "C"])
+
+    dialog.chain.table.selectRow(2)
+    dialog.chain.move(-1)
+
+    assert dialog.chain.chain() == ["A", "C", "B"]
+
+    dialog.chain.move(1)
+
+    assert dialog.chain.chain() == ["A", "B", "C"]
+
+
+def test_hardware_metadata_preserved(dialog):
+
+    devices = [{
+        "model": "TriAxis",
+        "custom": {"original": True},
+    }]
+
+    dialog.hardware.set_hardware(devices)
+
+    dialog.hardware.table.item(0, 4).setText("V2")
+
+    result = dialog.hardware.hardware()
+
+    assert result[0]["firmware"] == "V2"
+    assert result[0]["custom"] == {"original": True}
+    assert "firmware" not in devices[0]
+
+
+def test_empty_hardware_model_rejected(dialog):
+
+    dialog.hardware.set_hardware([
+        {"make": "Mesa Boogie"}
+    ])
+
+    with pytest.raises(ValueError, match="model"):
+        dialog.hardware.hardware()
+
+
+def test_empty_signal_stage_rejected(dialog):
+
+    dialog.chain.set_chain([""])
+
+    with pytest.raises(ValueError, match="empty"):
+        dialog.chain.chain()
+
+
+def test_template_hardware_loaded(dialog):
+
+    dialog.template_selector.setCurrentIndex(
+        dialog.template_selector.findData("mesa_triaxis")
+    )
+
+    with patch.object(
+        QMessageBox, "question",
+        return_value=QMessageBox.StandardButton.Yes
+    ):
+        dialog.template_button.click()
+
+    hardware = dialog.hardware.hardware()
+
+    assert hardware[0]["make"] == "Mesa Boogie"
+    assert hardware[0]["model"] == "TriAxis"
+    assert hardware[0]["type"] == "preamp"
+    assert not hardware[0].get("mode")

@@ -16,12 +16,17 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QSplitter,
+    QScrollArea,
 )
 
 from PySide6.QtCore import Qt
 
 from .rig_context import RigContext
 from .rig_parameter_editor import RigParameterEditor
+from .rig_hardware_editor import (
+    RigHardwareEditor,
+    RigSignalChainEditor,
+)
 from .rig_templates import (
     list_templates,
     create_from_template,
@@ -85,14 +90,14 @@ class RigContextDialog(QDialog):
         self.name = QLineEdit()
         form.addRow("Context name", self.name)
 
-        self.hardware = QPlainTextEdit()
-        form.addRow("Hardware (JSON)", self.hardware)
+        self.hardware = RigHardwareEditor()
+        form.addRow("Hardware", self.hardware)
 
         self.parameters = RigParameterEditor()
         form.addRow("Parameters", self.parameters)
 
-        self.chain = QPlainTextEdit()
-        form.addRow("Signal chain (JSON)", self.chain)
+        self.chain = RigSignalChainEditor()
+        form.addRow("Signal chain", self.chain)
 
         self.calibration = QPlainTextEdit()
         form.addRow("Calibration (JSON)", self.calibration)
@@ -110,15 +115,17 @@ class RigContextDialog(QDialog):
         form.addRow("Verification", self.verification)
 
         for widget in (
-            self.hardware,
-            self.chain,
             self.calibration,
             self.evidence,
         ):
             widget.setMinimumHeight(45)
             widget.setMaximumHeight(100)
 
-        splitter.addWidget(editor)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(editor)
+
+        splitter.addWidget(scroll)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([240, 810])
@@ -265,8 +272,8 @@ class RigContextDialog(QDialog):
         self.current = None
 
         self.name.clear()
-        self.hardware.setPlainText("[]")
-        self.chain.setPlainText("[]")
+        self.hardware.set_hardware([])
+        self.chain.set_chain([])
         self.calibration.setPlainText("{}")
         self.evidence.clear()
 
@@ -311,8 +318,8 @@ class RigContextDialog(QDialog):
 
             self.name.setText(context.name)
 
-            self.hardware.setPlainText(
-                self.json_text(context.hardware)
+            self.hardware.set_hardware(
+                context.hardware
             )
 
             self.parameters.set_rows(
@@ -338,16 +345,16 @@ class RigContextDialog(QDialog):
 
             self.name.setText(context.name)
 
-            self.hardware.setPlainText(
-                self.json_text(context.hardware)
+            self.hardware.set_hardware(
+                context.hardware
             )
 
             self.parameters.set_rows(
                 parameter_rows(context)
             )
 
-            self.chain.setPlainText(
-                self.json_text(context.signal_chain)
+            self.chain.set_chain(
+                context.signal_chain
             )
 
             self.calibration.setPlainText(
@@ -381,13 +388,9 @@ class RigContextDialog(QDialog):
 
             values = {
                 "name": self.name.text().strip(),
-                "hardware": self.read_json(
-                    self.hardware, list
-                ),
+                "hardware": self.hardware.hardware(),
                 **self.parameters.settings(),
-                "signal_chain": self.read_json(
-                    self.chain, list
-                ),
+                "signal_chain": self.chain.chain(),
                 "calibration": self.read_json(
                     self.calibration, dict
                 ),
