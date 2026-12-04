@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+from .rig_parameter_aliases import canonical_name
+
 
 def sha256_file(path):
 
@@ -208,6 +210,7 @@ def recover_historical_context(
     directory,
     parameter_names,
     search_roots=(),
+    template_id="generic",
 ):
 
     data = read_metadata(directory)
@@ -306,13 +309,15 @@ def recover_historical_context(
     )
 
     variables = {
-        control["name"]
-        for control in source_data.get("knobs", [])
+        canonical_name(template_id, control["name"])
+        for project in (source_data, data)
+        for control in project.get("knobs", [])
     }
 
     eligible = [
         name for name in parameter_names
-        if name not in variables
+        if canonical_name(template_id, name)
+        not in variables
     ]
 
     proposals = extract_fixed_proposals(

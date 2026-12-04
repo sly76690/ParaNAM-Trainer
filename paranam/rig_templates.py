@@ -3,6 +3,9 @@
 from copy import deepcopy
 
 from .rig_context import RigContext
+from .rig_parameter_aliases import (
+    resolve_template_controls,
+)
 
 
 BUILTIN_TEMPLATES = {
@@ -65,17 +68,17 @@ def get_template(identity):
 def create_from_template(identity, variable_controls=()):
 
     template = get_template(identity)
-    variables = list(variable_controls)
+    resolution = resolve_template_controls(
+        identity,
+        template["controls"],
+        list(variable_controls),
+    )
 
     return RigContext(
         name=template["name"],
         hardware=template["hardware"],
-        variable_settings=variables,
-        unknown_settings=[
-            name
-            for name in template["controls"]
-            if name not in variables
-        ],
+        variable_settings=resolution["variables"],
+        unknown_settings=resolution["unknown"],
     ).validate()
 
 

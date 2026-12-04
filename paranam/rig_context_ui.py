@@ -443,6 +443,7 @@ class RigContextDialog(QDialog):
                 directory,
                 eligible,
                 search_roots=roots,
+                template_id=self.template_selector.currentData(),
             )
 
             if result["status"] != "review_required":
