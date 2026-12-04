@@ -319,6 +319,15 @@ class WizardWindow(
             step.setCheckable(True)
             rail.addWidget(step)
             self.steps.append(step)
+        self.capture_tracker_button = button(
+            " Capture Tracker", lambda: self.navigate(9)
+        )
+        self.capture_tracker_button.setObjectName("step")
+        self.capture_tracker_button.setCheckable(True)
+        rail.insertWidget(
+            rail.indexOf(self.steps[2]) + 1,
+            self.capture_tracker_button
+        )
         self.virtual_reamp_button = button(" Virtual Reamp", lambda: self.navigate(8))
         self.virtual_reamp_button.setObjectName("step")
         self.virtual_reamp_button.setCheckable(True)
@@ -341,6 +350,7 @@ class WizardWindow(
         self.steps.append(self.settings_button)
         self.steps.append(self.editor_button)
         self.steps.append(self.virtual_reamp_button)
+        self.steps.append(self.capture_tracker_button)
         root.addWidget(sidebar)
         right = QWidget()
         content = QVBoxLayout(right)
@@ -381,6 +391,7 @@ class WizardWindow(
                 self._settings,
                 self._editor,
                 self._virtual_reamp,
+                self._capture_tracker,
             )
         ):
             page = QWidget()
@@ -1180,6 +1191,11 @@ class WizardWindow(
         self.rig_ready.toggled.connect(self.update_enabled)
         self.rig_ready.toggled.connect(self._update_capture_blink)
 
+    def _capture_tracker(self, layout):
+        from .capture_tracker_ui import CaptureTrackerPage
+        self.capture_tracker_page = CaptureTrackerPage(self)
+        layout.addWidget(self.capture_tracker_page)
+
     def _virtual_reamp(self, layout):
         from .virtual_reamp_ui import VirtualReampPage
         self.virtual_page = VirtualReampPage(self)
@@ -1938,7 +1954,11 @@ class WizardWindow(
             self._stop_settings_audio()
         if index != 2 and self.session and self.worker is None:
             self.close_audio()
+        if index == 9 and self.pages.currentIndex() != 9:
+            self._tracker_return_page = self.pages.currentIndex()
         self.pages.setCurrentIndex(index)
+        if index == 9:
+            self.capture_tracker_page.refresh()
         if index == 4 and not self._queue_columns_autosized:
             # Queue is populated even when its polling timer has not fired yet.
             # Fit contents once on first opening; keep columns interactive from
@@ -1968,6 +1988,9 @@ class WizardWindow(
         self.update_enabled()
 
     def back(self):
+        if self.pages.currentIndex() == 9:
+            self.navigate(getattr(self, "_tracker_return_page", 0))
+            return
         if self.pages.currentIndex() == 8:
             self.navigate(getattr(self, "_virtual_return_page", 0))
             return
