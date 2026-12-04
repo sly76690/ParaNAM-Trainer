@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from nam.capture.plan_rules import allows
 from .capture_tracker import parameter_axes, capture_rows
-from .capture_manager import key
+from .capture_manager import key, CaptureManager
 
 
 class CaptureTrackerMatrix(QWidget):
@@ -101,11 +101,18 @@ class CaptureTrackerMatrix(QWidget):
         self.preview_button = QPushButton("Preview Capture Plan")
         self.preview_button.setEnabled(False)
 
+        self.generate_button = QPushButton("Generate Capture Plan")
+        self.generate_button.setEnabled(False)
+        self.generate_button.setToolTip(
+            "Add selected missing combinations to the native capture plan."
+        )
+
         self.selection_count = QLabel("0 selected")
 
         actions.addWidget(self.select_missing_button)
         actions.addWidget(self.split_selector)
         actions.addWidget(self.preview_button)
+        actions.addWidget(self.generate_button)
         actions.addWidget(self.selection_count)
         actions.addStretch()
 
@@ -116,6 +123,9 @@ class CaptureTrackerMatrix(QWidget):
         )
         self.preview_button.clicked.connect(
             self.preview_selection
+        )
+        self.generate_button.clicked.connect(
+            self.generate_selection
         )
         self.matrix.itemSelectionChanged.connect(
             self.update_selection
@@ -430,6 +440,7 @@ class CaptureTrackerMatrix(QWidget):
             f"{count} missing selected"
         )
         self.preview_button.setEnabled(count > 0)
+        self.generate_button.setEnabled(count > 0)
 
     def select_missing(self):
 
@@ -490,6 +501,82 @@ class CaptureTrackerMatrix(QWidget):
             self,
             "Capture Plan Preview",
             message,
+        )
+
+    def generate_selection(self):
+
+        workspace = self.workspace
+        selected = self.selected_missing()
+
+        if workspace is None or not selected:
+            return
+
+        parent = self.parentWidget()
+        wizard = getattr(parent, "wizard", None)
+
+        if wizard is None or wizard.workspace is not workspace:
+            QMessageBox.warning(
+                self, "Capture Plan",
+                "The active project could not be verified."
+            )
+            return
+
+        if wizard.busy():
+            QMessageBox.warning(
+                self, "Capture Plan",
+                "Stop the current operation first."
+            )
+            return
+
+        split = self.split_selector.currentData()
+
+        answer = QMessageBox.question(
+            self,
+            "Generate Capture Plan",
+            f"Add {len(selected)} new {split} combinations?"
+            + chr(10) * 2
+            + "Existing recordings will be preserved."
+            + chr(10)
+            + "No audio recording will start automatically.",
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        if wizard.workspace is not workspace or wizard.busy():
+            return
+
+        try:
+            manager = CaptureManager(workspace)
+            added = manager.add([
+                (split, params) for params in selected
+            ])
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(
+                self, "Capture Plan Error", str(error)
+            )
+            return
+
+        try:
+            wizard.refresh_captures()
+            parent.refresh()
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "Capture Plan Saved",
+                f"{len(added)} combinations were added."
+                + chr(10)
+                + f"Refresh failed: {error}"
+            )
+            return
+
+        QMessageBox.information(
+            self,
+            "Capture Plan Updated",
+            f"{len(added)} new captures added to the plan."
         )
 
     def inspect_cell(self, row, column):
