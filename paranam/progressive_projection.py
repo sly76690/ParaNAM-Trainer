@@ -79,3 +79,42 @@ def project_coordinates(source, target, coordinates):
         name: projected[name]
         for name in target.variable_settings
     }
+
+
+def project_native_coordinates(
+    source,
+    target,
+    coordinates,
+    project,
+):
+    """Project coordinates and enforce the native target grid."""
+
+    from .capture_manager import (
+        validate_native_coordinates,
+    )
+
+    projected = project_coordinates(
+        source, target, coordinates
+    )
+
+    validated = validate_native_coordinates(
+        project, projected
+    )
+
+    # The native validator accepts tiny floating-point
+    # representation differences. Never silently change
+    # the actual setting of an existing recording.
+    for name, value in projected.items():
+
+        if isinstance(value, bool):
+            raise ValueError(
+                f"Boolean coordinate not supported: {name}"
+            )
+
+        if validated[name] != value:
+            raise ValueError(
+                f"Projection would change original "
+                f"coordinate: {name}"
+            )
+
+    return validated

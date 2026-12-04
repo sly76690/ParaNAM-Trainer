@@ -257,3 +257,187 @@ def test_complete_dataset_projection(source):
         "Bass" not in values
         for values in original
     )
+
+
+def native_target_project(step=0.5):
+
+    from types import SimpleNamespace
+    from nam.capture.params import KnobSpec
+
+    controls = [
+        KnobSpec(
+            name=name,
+            min=minimum,
+            max=maximum,
+            default=default,
+            step=increment,
+        )
+        for name, minimum, maximum, default, increment in [
+            ("Gain", 6.0, 10.0, 8.0, 1.0),
+            ("Lead2", 6.0, 10.0, 8.0, 1.0),
+            ("Bass", 0.0, 10.0, 5.0, step),
+        ]
+    ]
+
+    return SimpleNamespace(
+        control_specs=lambda: controls,
+        plan_rules=[],
+    )
+
+
+def test_native_projection_accepts_exact_grid(source):
+
+    from paranam.progressive_projection import (
+        project_native_coordinates,
+    )
+
+    target = verified_promotion(source, "Bass")
+
+    result = project_native_coordinates(
+        source,
+        target,
+        {"Gain": 8, "Lead2": 7},
+        native_target_project(step=0.5),
+    )
+
+    assert result == {
+        "Gain": 8.0,
+        "Lead2": 7.0,
+        "Bass": 5.5,
+    }
+
+
+def test_native_projection_rejects_off_grid_bass(source):
+
+    from paranam.progressive_projection import (
+        project_native_coordinates,
+    )
+
+    target = verified_promotion(source, "Bass")
+
+    with pytest.raises(ValueError, match="capture grid"):
+
+        project_native_coordinates(
+            source,
+            target,
+            {"Gain": 8, "Lead2": 7},
+            native_target_project(step=1.0),
+        )
+
+
+def test_native_projection_rejects_off_grid_gain(source):
+
+    from paranam.progressive_projection import (
+        project_native_coordinates,
+    )
+
+    target = verified_promotion(source, "Bass")
+
+    with pytest.raises(ValueError, match="capture grid"):
+
+        project_native_coordinates(
+            source,
+            target,
+            {"Gain": 8.5, "Lead2": 7},
+            native_target_project(),
+        )
+
+
+def test_native_projection_rejects_outside_range(source):
+
+    from paranam.progressive_projection import (
+        project_native_coordinates,
+    )
+
+    target = verified_promotion(source, "Bass")
+
+    with pytest.raises(ValueError, match="capture grid"):
+
+        project_native_coordinates(
+            source,
+            target,
+            {"Gain": 12, "Lead2": 7},
+            native_target_project(),
+        )
+
+
+def test_native_projection_rejects_silent_rounding(source):
+
+    from paranam.progressive_projection import (
+        project_native_coordinates,
+    )
+
+    target = verified_promotion(source, "Bass")
+
+    with pytest.raises(
+        ValueError,
+        match="change original coordinate",
+    ):
+
+        project_native_coordinates(
+            source,
+            target,
+            {"Gain": 8.0000001, "Lead2": 7},
+            native_target_project(),
+        )
+
+
+def test_native_projection_requires_all_dimensions(source):
+
+    from paranam.progressive_projection import (
+        project_native_coordinates,
+    )
+
+    target = verified_promotion(
+        source, "Bass", "Treble"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Specify every committed control",
+    ):
+
+        project_native_coordinates(
+            source,
+            target,
+            {"Gain": 8, "Lead2": 7},
+            native_target_project(),
+        )
+
+
+def test_native_projection_preserves_25_coordinates(source):
+
+    from paranam.progressive_projection import (
+        project_native_coordinates,
+    )
+
+    target = verified_promotion(source, "Bass")
+    project = native_target_project()
+
+    captures = [
+        {"Gain": gain, "Lead2": lead}
+        for gain in range(6, 11)
+        for lead in range(6, 11)
+    ]
+
+    before = deepcopy(captures)
+
+    result = [
+        project_native_coordinates(
+            source, target, values, project
+        )
+        for values in captures
+    ]
+
+    assert len(result) == 25
+    assert captures == before
+
+    assert all(
+        values["Bass"] == 5.5
+        for values in result
+    )
+
+    assert len({
+        tuple(values.items())
+        for values in result
+    }) == 25

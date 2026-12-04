@@ -70,6 +70,37 @@ def safe_path(root, relative):
     return resolved
 
 
+def validate_native_coordinates(project, values):
+    controls = project.control_specs()
+    if set(values) != {c.name for c in controls}:
+        raise ValueError("Specify every committed control, including switches")
+    params = {}
+    for control in controls:
+        value = values[control.name]
+        if isinstance(control, SwitchSpec):
+            if value not in control.enum_names:
+                raise ValueError(f"Unknown position for {control.name}")
+            params[control.name] = value
+        else:
+            value = float(value)
+            if control.clean_volume and value != control.max:
+                raise ValueError(
+                    "Linear volume must stay at maximum for neural captures; use native calibration for other positions"
+                )
+            axis = _capture_grid_values(control.to_param_spec(), control.step)
+            nearest = min(axis, key=lambda v: abs(v - value))
+            if not math.isfinite(value) or not math.isclose(
+                nearest, value, rel_tol=0, abs_tol=1e-6
+            ):
+                raise ValueError(
+                    f"{control.name}: value is outside the allowed capture grid"
+                )
+            params[control.name] = nearest
+    if not allows(project.plan_rules, params):
+        raise ValueError("The setting violates a native Avoid rule")
+    return params
+
+
 class CaptureManager:
     def __init__(self, workspace):
         self.workspace = workspace
@@ -96,34 +127,7 @@ class CaptureManager:
         return f"captures/sly_{split}_{uuid4().hex}.wav"
 
     def _params(self, project, values):
-        controls = project.control_specs()
-        if set(values) != {c.name for c in controls}:
-            raise ValueError("Specify every committed control, including switches")
-        params = {}
-        for control in controls:
-            value = values[control.name]
-            if isinstance(control, SwitchSpec):
-                if value not in control.enum_names:
-                    raise ValueError(f"Unknown position for {control.name}")
-                params[control.name] = value
-            else:
-                value = float(value)
-                if control.clean_volume and value != control.max:
-                    raise ValueError(
-                        "Linear volume must stay at maximum for neural captures; use native calibration for other positions"
-                    )
-                axis = _capture_grid_values(control.to_param_spec(), control.step)
-                nearest = min(axis, key=lambda v: abs(v - value))
-                if not math.isfinite(value) or not math.isclose(
-                    nearest, value, rel_tol=0, abs_tol=1e-6
-                ):
-                    raise ValueError(
-                        f"{control.name}: value is outside the allowed capture grid"
-                    )
-                params[control.name] = nearest
-        if not allows(project.plan_rules, params):
-            raise ValueError("The setting violates a native Avoid rule")
-        return params
+        return validate_native_coordinates(project, values)
 
     def _unique(self, project, params, ignore=None, split="train"):
         if any(
