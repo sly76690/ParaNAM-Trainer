@@ -23,6 +23,7 @@ from PySide6.QtCore import Qt
 
 from .rig_context import RigContext
 from .rig_parameter_editor import RigParameterEditor
+from .rig_calibration_editor import RigCalibrationEditor
 from .rig_hardware_editor import (
     RigHardwareEditor,
     RigSignalChainEditor,
@@ -99,8 +100,8 @@ class RigContextDialog(QDialog):
         self.chain = RigSignalChainEditor()
         form.addRow("Signal chain", self.chain)
 
-        self.calibration = QPlainTextEdit()
-        form.addRow("Calibration (JSON)", self.calibration)
+        self.calibration = RigCalibrationEditor()
+        form.addRow("Calibration", self.calibration)
 
         self.evidence = QPlainTextEdit()
         form.addRow("Evidence / notes", self.evidence)
@@ -115,7 +116,6 @@ class RigContextDialog(QDialog):
         form.addRow("Verification", self.verification)
 
         for widget in (
-            self.calibration,
             self.evidence,
         ):
             widget.setMinimumHeight(45)
@@ -274,7 +274,7 @@ class RigContextDialog(QDialog):
         self.name.clear()
         self.hardware.set_hardware([])
         self.chain.set_chain([])
-        self.calibration.setPlainText("{}")
+        self.calibration.set_calibration({})
         self.evidence.clear()
 
         self.parameters.set_rows([
@@ -357,8 +357,8 @@ class RigContextDialog(QDialog):
                 context.signal_chain
             )
 
-            self.calibration.setPlainText(
-                self.json_text(context.calibration)
+            self.calibration.set_calibration(
+                context.calibration
             )
 
             self.evidence.setPlainText(
@@ -391,9 +391,7 @@ class RigContextDialog(QDialog):
                 "hardware": self.hardware.hardware(),
                 **self.parameters.settings(),
                 "signal_chain": self.chain.chain(),
-                "calibration": self.read_json(
-                    self.calibration, dict
-                ),
+                "calibration": self.calibration.calibration(),
             }
 
             if self.current is None:

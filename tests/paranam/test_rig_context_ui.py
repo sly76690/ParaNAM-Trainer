@@ -400,3 +400,100 @@ def test_template_hardware_loaded(dialog):
     assert hardware[0]["model"] == "TriAxis"
     assert hardware[0]["type"] == "preamp"
     assert not hardware[0].get("mode")
+
+
+def test_calibration_roundtrip(dialog):
+
+    dialog.new_context()
+    dialog.name.setText("Calibration test")
+
+    calibration = {
+        "input_level_dbu": None,
+        "capture_level_dbfs": -6.0,
+        "sample_rate": 48000,
+        "alignment_lead_samples": 15.0,
+        "custom_alignment": {
+            "verified": False,
+            "source": "historical",
+        },
+    }
+
+    dialog.calibration.set_calibration(calibration)
+
+    with patch.object(
+        QMessageBox, "question",
+        return_value=QMessageBox.StandardButton.Yes
+    ), patch.object(
+        QMessageBox, "warning",
+        side_effect=AssertionError("Unexpected warning")
+    ):
+        dialog.save_button.click()
+
+    restored = dialog.registry.load(
+        dialog.current.context_id
+    )
+
+    assert restored.calibration == calibration
+    assert dialog.calibration.calibration() == calibration
+
+
+def test_standard_calibration_fields(dialog):
+
+    dialog.calibration.set_calibration({})
+    dialog.calibration.add_standard_fields()
+
+    result = dialog.calibration.calibration()
+
+    assert len(result) == 7
+    assert all(value is None for value in result.values())
+
+
+def test_calibration_no_duplicates(dialog):
+
+    dialog.calibration.set_calibration({
+        "capture_level_dbfs": -6.0,
+    })
+
+    dialog.calibration.add_standard_fields()
+    dialog.calibration.add_standard_fields()
+
+    result = dialog.calibration.calibration()
+
+    assert len(result) == 7
+    assert result["capture_level_dbfs"] == -6.0
+
+
+def test_variable_calibration_rejected(dialog):
+
+    dialog.calibration.parameters.set_rows([
+        ("input_level_dbu", "Variable", None),
+    ])
+
+    with pytest.raises(ValueError, match="fixed or unknown"):
+        dialog.calibration.calibration()
+
+
+def test_calibration_nested_metadata_preserved(dialog):
+
+    calibration = {
+        "alignment": {
+            "reference": "original",
+            "samples": [10, 15, 20],
+            "verified": False,
+        }
+    }
+
+    dialog.calibration.set_calibration(calibration)
+
+    assert dialog.calibration.calibration() == calibration
+
+
+def test_new_context_resets_calibration(dialog):
+
+    dialog.calibration.set_calibration({
+        "capture_level_dbfs": -6.0,
+    })
+
+    dialog.new_context()
+
+    assert dialog.calibration.calibration() == {}
