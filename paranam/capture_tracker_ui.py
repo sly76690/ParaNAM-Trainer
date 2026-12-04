@@ -11,9 +11,11 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QAbstractItemView,
     QProgressBar,
+    QMessageBox,
 )
 
 from .capture_tracker_matrix import CaptureTrackerMatrix
+from .rig_context_ui import RigContextDialog
 
 from .capture_tracker import (
     capture_rows,
@@ -85,7 +87,14 @@ class CaptureTrackerPage(QWidget):
 
         refresh = QPushButton("Refresh Tracker")
         refresh.clicked.connect(self.refresh)
-        layout.addWidget(refresh)
+        actions = QHBoxLayout()
+        actions.addWidget(refresh)
+
+        self.rig_button = QPushButton("Rig Context")
+        self.rig_button.clicked.connect(self.open_rig_context)
+        actions.addWidget(self.rig_button)
+
+        layout.addLayout(actions)
 
         self.coverage_matrix = CaptureTrackerMatrix(self)
         layout.addWidget(self.coverage_matrix)
@@ -116,6 +125,31 @@ class CaptureTrackerPage(QWidget):
         self.table.setMinimumHeight(260)
 
         layout.addWidget(self.table, 1)
+
+    def open_rig_context(self):
+
+        workspace = self.wizard.workspace
+
+        if workspace is None:
+            QMessageBox.warning(
+                self,
+                "Rig Context",
+                "Open a project first.",
+            )
+            return
+
+        if self.wizard.busy():
+            QMessageBox.warning(
+                self,
+                "Rig Context",
+                "Stop the current operation first.",
+            )
+            return
+
+        dialog = RigContextDialog(workspace, self)
+        dialog.exec()
+
+        self.refresh()
 
     def refresh(self):
         workspace = self.wizard.workspace
