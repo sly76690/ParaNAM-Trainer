@@ -21,6 +21,12 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from .rig_context import RigContext
+from .rig_parameter_editor import RigParameterEditor
+from .rig_templates import (
+    list_templates,
+    create_from_template,
+    parameter_rows,
+)
 from .rig_context_registry import RigContextRegistry
 from .rig_context_binding import (
     PROJECT_KEY,
@@ -40,7 +46,7 @@ class RigContextDialog(QDialog):
         self.current = None
 
         self.setWindowTitle("SLY Rig Context")
-        self.resize(1050, 780)
+        self.resize(1250, 920)
 
         layout = QVBoxLayout(self)
 
@@ -63,20 +69,27 @@ class RigContextDialog(QDialog):
         editor = QWidget()
         form = QFormLayout(editor)
 
+        self.template_selector = QComboBox()
+
+        for identity, label in list_templates():
+            self.template_selector.addItem(label, identity)
+
+        self.template_button = QPushButton("Load Template")
+
+        template_actions = QHBoxLayout()
+        template_actions.addWidget(self.template_selector, 1)
+        template_actions.addWidget(self.template_button)
+
+        form.addRow("Rig template", template_actions)
+
         self.name = QLineEdit()
         form.addRow("Context name", self.name)
 
         self.hardware = QPlainTextEdit()
         form.addRow("Hardware (JSON)", self.hardware)
 
-        self.fixed = QPlainTextEdit()
-        form.addRow("Fixed settings (JSON)", self.fixed)
-
-        self.variables = QPlainTextEdit()
-        form.addRow("Variable controls", self.variables)
-
-        self.unknown = QPlainTextEdit()
-        form.addRow("Unknown controls", self.unknown)
+        self.parameters = RigParameterEditor()
+        form.addRow("Parameters", self.parameters)
 
         self.chain = QPlainTextEdit()
         form.addRow("Signal chain (JSON)", self.chain)
@@ -98,9 +111,6 @@ class RigContextDialog(QDialog):
 
         for widget in (
             self.hardware,
-            self.fixed,
-            self.variables,
-            self.unknown,
             self.chain,
             self.calibration,
             self.evidence,
@@ -109,7 +119,9 @@ class RigContextDialog(QDialog):
             widget.setMaximumHeight(100)
 
         splitter.addWidget(editor)
+        splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
+        splitter.setSizes([240, 810])
 
         layout.addWidget(splitter, 1)
 
@@ -136,6 +148,7 @@ class RigContextDialog(QDialog):
             self.select_context
         )
 
+        self.template_button.clicked.connect(self.load_template)
         self.new_button.clicked.connect(self.new_context)
         self.save_button.clicked.connect(self.save_context)
         self.activate_button.clicked.connect(self.activate)
@@ -253,23 +266,61 @@ class RigContextDialog(QDialog):
 
         self.name.clear()
         self.hardware.setPlainText("[]")
-        self.fixed.setPlainText("{}")
-        self.unknown.clear()
         self.chain.setPlainText("[]")
         self.calibration.setPlainText("{}")
         self.evidence.clear()
 
-        self.variables.setPlainText(
-            chr(10).join(
-                control.name
-                for control in
-                self.workspace.project.control_specs()
-            )
-        )
+        self.parameters.set_rows([
+            (control.name, "Variable", None)
+            for control in
+            self.workspace.project.control_specs()
+        ])
 
         self.verification.setCurrentText("unverified")
         self.activate_button.setEnabled(False)
         self.history_button.setEnabled(False)
+
+    def load_template(self):
+
+        answer = QMessageBox.question(
+            self,
+            "Load Rig Template",
+            "Start a new context from this template?"
+            + chr(10)
+            + "Unsaved editor changes will be discarded.",
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+
+            context = create_from_template(
+                self.template_selector.currentData(),
+                [
+                    control.name
+                    for control in
+                    self.workspace.project.control_specs()
+                ],
+            )
+
+            self.new_context()
+
+            self.name.setText(context.name)
+
+            self.hardware.setPlainText(
+                self.json_text(context.hardware)
+            )
+
+            self.parameters.set_rows(
+                parameter_rows(context)
+            )
+
+        except Exception as error:
+            self.warn(error)
 
     def select_context(self, item, previous=None):
 
@@ -291,16 +342,8 @@ class RigContextDialog(QDialog):
                 self.json_text(context.hardware)
             )
 
-            self.fixed.setPlainText(
-                self.json_text(context.fixed_settings)
-            )
-
-            self.variables.setPlainText(
-                chr(10).join(context.variable_settings)
-            )
-
-            self.unknown.setPlainText(
-                chr(10).join(context.unknown_settings)
+            self.parameters.set_rows(
+                parameter_rows(context)
             )
 
             self.chain.setPlainText(
@@ -341,15 +384,7 @@ class RigContextDialog(QDialog):
                 "hardware": self.read_json(
                     self.hardware, list
                 ),
-                "fixed_settings": self.read_json(
-                    self.fixed, dict
-                ),
-                "variable_settings": self.lines(
-                    self.variables
-                ),
-                "unknown_settings": self.lines(
-                    self.unknown
-                ),
+                **self.parameters.settings(),
                 "signal_chain": self.read_json(
                     self.chain, list
                 ),

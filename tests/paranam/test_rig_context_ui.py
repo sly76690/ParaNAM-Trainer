@@ -56,7 +56,7 @@ def create_context(dialog):
     dialog.hardware.setPlainText(
         '[{"make":"Mesa Boogie","model":"TriAxis"}]'
     )
-    dialog.fixed.setPlainText('{"Bass":5.5}')
+    dialog.parameters.add_parameter("Bass", "Fixed", 5.5)
 
     with patch.object(
         QMessageBox, "question",
@@ -99,7 +99,12 @@ def test_create_revision(dialog):
 
     original = create_context(dialog)
 
-    dialog.fixed.setPlainText('{"Bass":6.0}')
+    row = next(
+        i for i in range(dialog.parameters.table.rowCount())
+        if dialog.parameters.table.item(i, 0).text() == "Bass"
+    )
+
+    dialog.parameters.table.item(row, 2).setText("6.0")
 
     with patch.object(
         QMessageBox, "question",
@@ -150,11 +155,11 @@ def test_activate_context(dialog):
     ) == reference
 
 
-def test_invalid_json_rejected(dialog):
+def test_invalid_parameter_rejected(dialog):
 
     dialog.new_context()
     dialog.name.setText("Invalid context")
-    dialog.fixed.setPlainText("Invalid JSON")
+    dialog.parameters.add_parameter("Bass", "Fixed", None)
 
     with patch.object(QMessageBox, "warning") as warning:
 
@@ -170,7 +175,7 @@ def test_project_controls_prepopulated(dialog):
     dialog.new_context()
 
     assert set(
-        dialog.variables.toPlainText().splitlines()
+        dialog.parameters.settings()["variable_settings"]
     ) == {"Gain", "Lead2"}
 
 
@@ -187,3 +192,85 @@ def test_history_dialog(dialog):
         information.assert_called_once()
 
         assert context.context_id in information.call_args.args[2]
+
+
+def test_load_triaxis_template(dialog):
+
+    index = dialog.template_selector.findData(
+        "mesa_triaxis"
+    )
+
+    dialog.template_selector.setCurrentIndex(index)
+
+    with patch.object(
+        QMessageBox, "question",
+        return_value=QMessageBox.StandardButton.Yes
+    ):
+        dialog.template_button.click()
+
+    assert dialog.name.text() == "Mesa Boogie TriAxis"
+
+    settings = dialog.parameters.settings()
+
+    assert set(settings["variable_settings"]) == {
+        "Gain", "Lead2"
+    }
+
+    assert "Bass" in settings["unknown_settings"]
+    assert not settings["fixed_settings"]
+
+    assert dialog.current is None
+    assert dialog.registry.list_contexts() == []
+
+
+def test_cancel_template_loading(dialog):
+
+    dialog.name.setText("Preserve current draft")
+
+    before = dialog.parameters.settings()
+
+    dialog.template_selector.setCurrentIndex(
+        dialog.template_selector.findData("mesa_triaxis")
+    )
+
+    with patch.object(
+        QMessageBox, "question",
+        return_value=QMessageBox.StandardButton.No
+    ):
+        dialog.template_button.click()
+
+    assert dialog.name.text() == "Preserve current draft"
+    assert dialog.parameters.settings() == before
+
+
+def test_parameter_types(dialog):
+
+    dialog.parameters.set_rows([
+        ("Gain", "Variable", None),
+        ("Bass", "Fixed", 5.5),
+        ("Mode", "Fixed", "Yellow"),
+        ("Deep", "Fixed", False),
+        ("Presence", "Unknown", None),
+    ])
+
+    settings = dialog.parameters.settings()
+
+    assert settings["fixed_settings"] == {
+        "Bass": 5.5,
+        "Mode": "Yellow",
+        "Deep": False,
+    }
+
+    assert settings["variable_settings"] == ["Gain"]
+    assert settings["unknown_settings"] == ["Presence"]
+
+
+def test_duplicate_parameters_rejected(dialog):
+
+    dialog.parameters.set_rows([
+        ("Bass", "Fixed", 5.5),
+        ("Bass", "Unknown", None),
+    ])
+
+    with pytest.raises(ValueError, match="Duplicate"):
+        dialog.parameters.settings()
