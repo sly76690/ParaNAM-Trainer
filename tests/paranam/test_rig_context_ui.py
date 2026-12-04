@@ -247,6 +247,7 @@ def test_parameter_types(dialog):
 
     dialog.parameters.set_rows([
         ("Gain", "Variable", None),
+        ("Lead2", "Variable", None),
         ("Bass", "Fixed", 5.5),
         ("Mode", "Fixed", "Yellow"),
         ("Deep", "Fixed", False),
@@ -261,7 +262,9 @@ def test_parameter_types(dialog):
         "Deep": False,
     }
 
-    assert settings["variable_settings"] == ["Gain"]
+    assert settings["variable_settings"] == [
+        "Gain", "Lead2"
+    ]
     assert settings["unknown_settings"] == ["Presence"]
 
 
@@ -642,7 +645,11 @@ def test_new_context_clears_native_provenance(dialog):
 
     dialog.new_context()
 
-    assert not dialog.parameters.native_specs
+    assert set(dialog.parameters.native_specs) == {
+        control.name
+        for control in
+        dialog.workspace.project.control_specs()
+    }
 
     assert dialog.calibration.calibration() == {}
 
@@ -650,3 +657,75 @@ def test_new_context_clears_native_provenance(dialog):
     dialog.refresh_provenance()
 
     assert dialog.provenance.tree.topLevelItemCount() == 0
+
+
+def test_new_context_protects_project_controls(dialog):
+
+    from PySide6.QtCore import Qt
+
+    dialog.new_context()
+
+    expected = {
+        control.name
+        for control in
+        dialog.workspace.project.control_specs()
+    }
+
+    assert set(dialog.parameters.native_specs) == expected
+
+    table = dialog.parameters.table
+
+    for row in range(table.rowCount()):
+
+        name = table.item(row, 0).text()
+
+        if name not in expected:
+            continue
+
+        assert not table.cellWidget(row, 1).isEnabled()
+
+        assert not (
+            table.item(row, 0).flags()
+            & Qt.ItemFlag.ItemIsEditable
+        )
+
+
+def test_template_protects_project_controls(dialog):
+
+    dialog.template_selector.setCurrentIndex(
+        dialog.template_selector.findData("mesa_triaxis")
+    )
+
+    with patch.object(
+        QMessageBox, "question",
+        return_value=QMessageBox.StandardButton.Yes
+    ):
+        dialog.template_button.click()
+
+    expected = {
+        control.name
+        for control in
+        dialog.workspace.project.control_specs()
+    }
+
+    assert set(dialog.parameters.native_specs) == expected
+
+    table = dialog.parameters.table
+
+    assert table.rowCount() == 9
+
+    for row in range(table.rowCount()):
+
+        name = table.item(row, 0).text()
+
+        status = table.cellWidget(row, 1)
+
+        if name in expected:
+
+            assert status.currentText() == "Variable"
+            assert not status.isEnabled()
+
+        else:
+
+            assert status.currentText() == "Unknown"
+            assert status.isEnabled()

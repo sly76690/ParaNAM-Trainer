@@ -386,9 +386,21 @@ class RigContextDialog(QDialog):
             self.workspace.project.control_specs()
         ])
 
+        self.protect_current_project_controls()
+
         self.verification.setCurrentText("unverified")
         self.activate_button.setEnabled(False)
         self.history_button.setEnabled(False)
+
+    def protect_current_project_controls(self):
+
+        controls = [
+            {"name": control.name}
+            for control in
+            self.workspace.project.control_specs()
+        ]
+
+        self.parameters.set_native_controls(controls)
 
     def restore_native_controls(self, controls=None):
 
@@ -727,6 +739,8 @@ class RigContextDialog(QDialog):
             self.parameters.set_rows(
                 parameter_rows(context)
             )
+
+            self.protect_current_project_controls()
 
         except Exception as error:
             self.warn(error)
