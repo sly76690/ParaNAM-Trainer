@@ -21,7 +21,15 @@ from PySide6.QtWidgets import (
 
 from PySide6.QtCore import Qt
 
+from PySide6.QtWidgets import QTabWidget, QSizePolicy
+from PySide6.QtCore import Qt
 from .rig_context import RigContext
+from .rig_project_import import import_current_project
+from .rig_provenance_ui import RigProvenanceInspector
+from pathlib import Path
+
+from .rig_historical_recovery import recover_historical_context
+from .rig_historical_review import HistoricalReviewDialog
 from .rig_parameter_editor import RigParameterEditor
 from .rig_calibration_editor import RigCalibrationEditor
 from .rig_hardware_editor import (
@@ -52,7 +60,7 @@ class RigContextDialog(QDialog):
         self.current = None
 
         self.setWindowTitle("SLY Rig Context")
-        self.resize(1250, 920)
+        self.resize(1200, 740)
 
         layout = QVBoxLayout(self)
 
@@ -86,25 +94,31 @@ class RigContextDialog(QDialog):
         template_actions.addWidget(self.template_selector, 1)
         template_actions.addWidget(self.template_button)
 
+        self.import_button = QPushButton("Import Current Project")
+        template_actions.addWidget(self.import_button)
+
+        self.import_button.clicked.connect(
+            self.import_project_context
+        )
+
         form.addRow("Rig template", template_actions)
 
         self.name = QLineEdit()
         form.addRow("Context name", self.name)
 
         self.hardware = RigHardwareEditor()
-        form.addRow("Hardware", self.hardware)
+
 
         self.parameters = RigParameterEditor()
-        form.addRow("Parameters", self.parameters)
+
 
         self.chain = RigSignalChainEditor()
-        form.addRow("Signal chain", self.chain)
+
 
         self.calibration = RigCalibrationEditor()
-        form.addRow("Calibration", self.calibration)
+
 
         self.evidence = QPlainTextEdit()
-        form.addRow("Evidence / notes", self.evidence)
 
         self.verification = QComboBox()
         self.verification.addItems([
@@ -113,13 +127,99 @@ class RigContextDialog(QDialog):
             "verified",
         ])
 
-        form.addRow("Verification", self.verification)
 
         for widget in (
             self.evidence,
         ):
             widget.setMinimumHeight(45)
             widget.setMaximumHeight(100)
+
+        # Structured editor tabs.
+        self.tabs = QTabWidget()
+
+        self.tabs.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
+
+        self.tabs.setDocumentMode(True)
+
+        for label, widget in (
+            ("Hardware", self.hardware),
+            ("Parameters", self.parameters),
+            ("Signal chain", self.chain),
+            ("Calibration", self.calibration),
+        ):
+            widget.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Expanding,
+            )
+
+            self.tabs.addTab(widget, label)
+
+        # Move existing evidence and verification into Notes.
+        notes_page = QWidget()
+        notes_layout = QVBoxLayout(notes_page)
+
+        notes_layout.addWidget(QLabel("Evidence / notes"))
+
+        self.evidence.setMaximumHeight(16777215)
+        self.evidence.setMinimumHeight(180)
+
+        notes_layout.addWidget(self.evidence, 1)
+        notes_layout.addWidget(QLabel("Verification"))
+        notes_layout.addWidget(self.verification)
+
+        self.provenance = RigProvenanceInspector()
+
+        self.tabs.addTab(
+            self.provenance, "Provenance"
+        )
+
+        self.tabs.addTab(notes_page, "Notes")
+
+        self.tabs.currentChanged.connect(
+            self.refresh_provenance
+        )
+
+        self.recovery_button = QPushButton(
+            "Recover Historical Settings"
+        )
+
+        self.parameters.layout().addWidget(
+            self.recovery_button
+        )
+
+        self.recovery_button.clicked.connect(
+            self.recover_historical_settings
+        )
+
+        self.tabs.setCurrentIndex(1)
+
+        form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
+
+        form.setFormAlignment(
+            Qt.AlignmentFlag.AlignTop
+            | Qt.AlignmentFlag.AlignLeft
+        )
+
+        form.setLabelAlignment(
+            Qt.AlignmentFlag.AlignLeft
+        )
+
+        self.name.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed,
+        )
+
+        form.addRow(self.tabs)
+
+        editor.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -128,7 +228,7 @@ class RigContextDialog(QDialog):
         splitter.addWidget(scroll)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([240, 810])
+        splitter.setSizes([210, 990])
 
         layout.addWidget(splitter, 1)
 
@@ -268,6 +368,9 @@ class RigContextDialog(QDialog):
 
     def new_context(self):
 
+        self.parameters.set_native_controls([])
+
+
         self.contexts.clearSelection()
         self.current = None
 
@@ -286,6 +389,304 @@ class RigContextDialog(QDialog):
         self.verification.setCurrentText("unverified")
         self.activate_button.setEnabled(False)
         self.history_button.setEnabled(False)
+
+    def restore_native_controls(self, controls=None):
+
+        if controls is None:
+
+            controls = self.calibration.structured.get(
+                "native_control_specs", []
+            )
+
+        self.parameters.set_native_controls(controls)
+
+    def refresh_provenance(self, *_):
+
+        if self.tabs.currentWidget() is not self.provenance:
+            return
+
+        # Read only preserved structured metadata.
+        # Do not validate unrelated calibration edits.
+        self.provenance.set_provenance(
+            self.calibration.structured
+        )
+
+    def recover_historical_settings(self):
+
+        try:
+
+            settings = self.parameters.settings()
+
+            eligible = settings["unknown_settings"]
+
+            if not eligible:
+
+                QMessageBox.information(
+                    self,
+                    "Historical Context Recovery",
+                    "No unknown parameters to recover.",
+                )
+
+                return
+
+            directory = Path(
+                self.workspace.directory
+            ).resolve()
+
+            roots = [
+                directory.parent,
+                directory.parent.parent,
+                directory.parent.parent / "CaptureLibrary",
+            ]
+
+            result = recover_historical_context(
+                directory,
+                eligible,
+                search_roots=roots,
+            )
+
+            if result["status"] != "review_required":
+
+                QMessageBox.warning(
+                    self,
+                    "Historical Context Recovery",
+                    "Source recovery blocked: "
+                    + result["status"],
+                )
+
+                return
+
+            if not result["proposals"]:
+
+                QMessageBox.information(
+                    self,
+                    "Historical Context Recovery",
+                    "No documented fixed settings found.",
+                )
+
+                return
+
+            dialog = HistoricalReviewDialog(
+                result, self
+            )
+
+            if not dialog.exec():
+                return
+
+            confirmed = dialog.confirmed_settings()
+
+            if not confirmed:
+                return
+
+            table = self.parameters.table
+
+            applied = {}
+
+            for row in range(table.rowCount()):
+
+                name = table.item(row, 0).text()
+
+                status = table.cellWidget(row, 1)
+
+                if name not in confirmed:
+                    continue
+
+                if status.currentText() != "Unknown":
+                    continue
+
+                status.setCurrentText("Fixed")
+
+                table.cellWidget(
+                    row, 3
+                ).setCurrentText("Number")
+
+                table.item(
+                    row, 2
+                ).setText(str(confirmed[name]))
+
+                applied[name] = confirmed[name]
+
+            if applied:
+
+                from datetime import datetime, timezone
+                from copy import deepcopy
+
+                previous = self.calibration.structured.get(
+                    "historical_recovery", {}
+                )
+
+                history = deepcopy(
+                    previous.get("reviews", [])
+                )
+
+                review = {
+                    "reviewed_at": datetime.now(
+                        timezone.utc
+                    ).isoformat(),
+                    "source": result["source"],
+                    "source_verification": deepcopy(
+                        result.get("verification")
+                    ),
+                    "confirmed_settings": deepcopy(applied),
+                    "original_notes": result.get("notes", ""),
+                    "original_proposals": deepcopy(
+                        result["proposals"]
+                    ),
+                    "scope": "context_draft_only",
+                    "capture_bindings_modified": False,
+                }
+
+                history.append(review)
+
+                self.calibration.structured[
+                    "historical_recovery"
+                ] = {
+                    "schema_version": 1,
+                    "reviews": history,
+                }
+
+                self.refresh_provenance()
+
+
+                evidence = [
+                    "",
+                    "HISTORICAL SETTINGS REVIEW",
+                    "Reviewed at: "
+                    + datetime.now(timezone.utc).isoformat(),
+                    "Source: " + result["source"],
+                    "Scope: user-confirmed context draft only.",
+                    "Existing capture bindings unchanged.",
+                ]
+
+                for proposal in result["proposals"]:
+
+                    name = proposal["parameter"]
+
+                    if name not in applied:
+                        continue
+
+                    evidence.append(
+                        f"{name}: {applied[name]}"
+                        f' | original evidence: '
+                        f'{proposal["evidence"]}'
+                    )
+
+                self.evidence.appendPlainText(
+                    chr(10).join(evidence)
+                )
+
+                self.verification.setCurrentText(
+                    "unverified"
+                )
+
+            QMessageBox.information(
+                self,
+                "Historical Context Recovery",
+                f"{len(applied)} settings applied to draft."
+                + chr(10)
+                + "No project or capture has been modified.",
+            )
+
+        except Exception as error:
+
+            self.warn(error)
+
+    def import_project_context(self):
+
+        try:
+
+            result = import_current_project(
+                self.workspace,
+                self.template_selector.currentData(),
+            )
+
+            context = result["context"]
+
+            controls = result["controls"]
+            provenance = result["provenance"]
+
+            preview = [
+                "Project: " + context.name,
+                "",
+                "VARIABLE CONTROLS",
+            ]
+
+            for control in controls:
+
+                preview.append(
+                    f'{control["name"]}: '
+                    f'{control.get("min", "?")} - '
+                    f'{control.get("max", "?")} '
+                    f'(step {control.get("step", "?")})'
+                )
+
+            preview.extend([
+                "",
+                "CAPTURE PROVENANCE",
+            ])
+
+            for key, value in provenance["counts"].items():
+                preview.append(f"{key}: {value}")
+
+            preview.extend([
+                "",
+                "HISTORICAL NOTES",
+                result["historical_notes"],
+                "",
+                "Import as an unverified draft?",
+                "Unsaved editor changes will be replaced.",
+                "No original captures will be modified.",
+            ])
+
+            answer = QMessageBox.question(
+                self,
+                "Import Current Project",
+                chr(10).join(preview),
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+
+            self.new_context()
+
+            self.name.setText(context.name)
+
+            self.hardware.set_hardware(context.hardware)
+
+            self.parameters.set_rows(
+                parameter_rows(context)
+            )
+
+            # Preserve native control ranges and provenance
+            # as structured reference metadata.
+
+            calibration = dict(context.calibration)
+
+            calibration["native_control_specs"] = controls
+            calibration["capture_provenance"] = provenance
+            calibration["native_audio_configuration"] = (
+                result["audio_configuration"]
+            )
+
+            self.calibration.set_calibration(calibration)
+
+            self.chain.set_chain(context.signal_chain)
+
+            self.evidence.setPlainText(
+                chr(10).join(context.evidence)
+            )
+
+            self.verification.setCurrentText("unverified")
+
+            self.restore_native_controls(controls)
+
+            self.tabs.setCurrentIndex(1)
+
+        except Exception as error:
+            self.warn(error)
 
     def load_template(self):
 
@@ -360,6 +761,9 @@ class RigContextDialog(QDialog):
             self.calibration.set_calibration(
                 context.calibration
             )
+
+            self.restore_native_controls()
+
 
             self.evidence.setPlainText(
                 chr(10).join(

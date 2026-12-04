@@ -27,6 +27,8 @@ class RigParameterEditor(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
+        self.native_specs = {}
+
         self.table = QTableWidget(0, 4)
 
         self.table.setHorizontalHeaderLabels([
@@ -42,11 +44,22 @@ class RigParameterEditor(QWidget):
             0, QHeaderView.ResizeMode.Stretch
         )
 
-        for column in (1, 2, 3):
-            header.setSectionResizeMode(
-                column,
-                QHeaderView.ResizeMode.ResizeToContents,
-            )
+        header.setSectionResizeMode(
+            1, QHeaderView.ResizeMode.Interactive
+        )
+
+        header.setSectionResizeMode(
+            2, QHeaderView.ResizeMode.Stretch
+        )
+
+        header.setSectionResizeMode(
+            3, QHeaderView.ResizeMode.Interactive
+        )
+
+        header.resizeSection(1, 155)
+        header.resizeSection(3, 135)
+
+        self.table.verticalHeader().setDefaultSectionSize(42)
 
         self.table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -150,6 +163,83 @@ class RigParameterEditor(QWidget):
                 name, classification, value
             )
 
+    def set_native_controls(self, controls):
+
+        from copy import deepcopy
+
+        self.native_specs = {
+            control["name"]: deepcopy(control)
+            for control in controls
+        }
+
+        self.apply_native_protection()
+
+    def apply_native_protection(self):
+
+        for row in range(self.table.rowCount()):
+
+            name_item = self.table.item(row, 0)
+            name = name_item.text()
+
+            status = self.table.cellWidget(row, 1)
+            value = self.table.item(row, 2)
+            kind = self.table.cellWidget(row, 3)
+
+            if name not in self.native_specs:
+
+                name_item.setFlags(
+                    name_item.flags()
+                    | Qt.ItemFlag.ItemIsEditable
+                )
+
+                status.setEnabled(True)
+                continue
+
+            spec = self.native_specs[name]
+
+            name_item.setFlags(
+                name_item.flags()
+                & ~Qt.ItemFlag.ItemIsEditable
+            )
+
+            status.setCurrentText("Variable")
+            status.setEnabled(False)
+
+            value.setFlags(
+                value.flags()
+                & ~Qt.ItemFlag.ItemIsEditable
+            )
+
+            kind.setEnabled(False)
+
+            description = "Defined by native capture plan"
+
+            if (
+                spec.get("min") is not None
+                and spec.get("max") is not None
+            ):
+
+                description = (
+                    f'{spec["min"]:g} - {spec["max"]:g}'
+                )
+
+                if spec.get("step") is not None:
+
+                    description += (
+                        f' / step {spec["step"]:g}'
+                    )
+
+            value.setText(description)
+
+            tooltip = (
+                "Native capture parameter. "
+                "Modify its definition in the Plan page."
+            )
+
+            name_item.setToolTip(tooltip)
+            status.setToolTip(tooltip)
+            value.setToolTip(tooltip)
+
     def remove_selected(self):
 
         rows = {
@@ -159,6 +249,12 @@ class RigParameterEditor(QWidget):
         }
 
         for row in sorted(rows, reverse=True):
+
+            name = self.table.item(row, 0).text()
+
+            if name in self.native_specs:
+                continue
+
             self.table.removeRow(row)
 
     def rows(self):
@@ -206,4 +302,14 @@ class RigParameterEditor(QWidget):
 
     def settings(self):
 
-        return classify_parameters(self.rows())
+        settings = classify_parameters(self.rows())
+
+        variables = set(settings["variable_settings"])
+
+        if not set(self.native_specs).issubset(variables):
+
+            raise ValueError(
+                "Native project parameters must remain variable"
+            )
+
+        return settings

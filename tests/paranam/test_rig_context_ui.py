@@ -497,3 +497,156 @@ def test_new_context_resets_calibration(dialog):
     dialog.new_context()
 
     assert dialog.calibration.calibration() == {}
+
+
+def test_native_parameter_protection(dialog):
+
+    from PySide6.QtCore import Qt
+
+    dialog.parameters.set_rows([
+        ("Gain", "Variable", None),
+        ("Lead2", "Variable", None),
+        ("Bass", "Fixed", 5.5),
+    ])
+
+    dialog.parameters.set_native_controls([
+        {
+            "name": "Gain",
+            "min": 6,
+            "max": 10,
+            "step": 1,
+        },
+        {
+            "name": "Lead2",
+            "min": 6,
+            "max": 10,
+            "step": 1,
+        },
+    ])
+
+    table = dialog.parameters.table
+
+    assert not table.cellWidget(0, 1).isEnabled()
+
+    assert not (
+        table.item(0, 0).flags()
+        & Qt.ItemFlag.ItemIsEditable
+    )
+
+    table.selectRow(0)
+    dialog.parameters.remove_selected()
+
+    assert table.rowCount() == 3
+
+    assert table.item(0, 2).text() == (
+        "6 - 10 / step 1"
+    )
+
+
+def test_provenance_and_native_ranges_roundtrip(dialog):
+
+    dialog.new_context()
+    dialog.name.setText("Native provenance test")
+
+    specs = [
+        {
+            "name": name,
+            "min": 6.0,
+            "max": 10.0,
+            "step": 1.0,
+        }
+        for name in ("Gain", "Lead2")
+    ]
+
+    metadata = {
+        "native_control_specs": specs,
+        "capture_provenance": {
+            "total_entries": 25,
+            "counts": {
+                "virtual": 25,
+                "train": 20,
+                "validation": 5,
+            },
+        },
+        "historical_recovery": {
+            "schema_version": 1,
+            "reviews": [{
+                "confirmed_settings": {
+                    "Bass": 5.5,
+                },
+                "scope": "context_draft_only",
+                "capture_bindings_modified": False,
+            }],
+        },
+    }
+
+    dialog.parameters.add_parameter(
+        "Bass", "Fixed", 5.5
+    )
+
+    dialog.calibration.set_calibration(metadata)
+    dialog.restore_native_controls()
+
+    with patch.object(
+        QMessageBox, "question",
+        return_value=QMessageBox.StandardButton.Yes
+    ), patch.object(
+        QMessageBox, "warning",
+        side_effect=AssertionError("Unexpected warning")
+    ):
+        dialog.save_button.click()
+
+    identity = dialog.current.context_id
+
+    restored = dialog.registry.load(identity)
+
+    assert restored.calibration == metadata
+    assert restored.fixed_settings["Bass"] == 5.5
+
+    dialog.new_context()
+
+    dialog.refresh(identity)
+
+    assert dialog.current.context_id == identity
+
+    assert dialog.parameters.native_specs == {
+        control["name"]: control
+        for control in specs
+    }
+
+    dialog.tabs.setCurrentWidget(dialog.provenance)
+    dialog.refresh_provenance()
+
+    assert "Virtual: 25" in (
+        dialog.provenance.summary.text()
+    )
+
+    assert dialog.calibration.calibration() == metadata
+
+
+def test_new_context_clears_native_provenance(dialog):
+
+    dialog.calibration.set_calibration({
+        "native_control_specs": [{
+            "name": "Gain",
+            "min": 6,
+            "max": 10,
+            "step": 1,
+        }],
+        "capture_provenance": {
+            "total_entries": 25,
+        },
+    })
+
+    dialog.restore_native_controls()
+
+    dialog.new_context()
+
+    assert not dialog.parameters.native_specs
+
+    assert dialog.calibration.calibration() == {}
+
+    dialog.tabs.setCurrentWidget(dialog.provenance)
+    dialog.refresh_provenance()
+
+    assert dialog.provenance.tree.topLevelItemCount() == 0
