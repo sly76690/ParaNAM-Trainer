@@ -135,6 +135,8 @@ env = dict(
     MPLCONFIGDIR=str(report / "mpl"),
     NUMBA_CACHE_DIR=str(report / "numba"),
     PARANAM_QUEUE_ROOT=str(report / "queue"),
+    PARANAM_STORAGE_CONFIG=str(report / "storage.json"),
+    PARANAM_SLY_DATA_ROOT=str(report / "data"),
     PYTHONPATH=str(root),
 )
 command = [
@@ -142,6 +144,7 @@ command = [
     "-m",
     "pytest",
     "-q",
+    "--maxfail=0",
     "-p",
     "no:cacheprovider",
     "-p",

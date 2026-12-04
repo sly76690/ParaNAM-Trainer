@@ -9,7 +9,7 @@ from paranam.virtual_reamp_ui import ReampWorker
 
 
 def test_virtual_page_added_without_moving_native_pages(window):
-    assert window.pages.count() == 9
+    assert window.pages.count() == 10
     assert window.steps[6] is window.settings_button
     assert window.steps[7] is window.editor_button
     assert window.steps[8] is window.virtual_reamp_button
