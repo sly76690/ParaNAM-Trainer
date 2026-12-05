@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 
+from PySide6.QtCore import Qt, QSize
+
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -16,6 +18,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QDialogButtonBox,
     QWidget,
+    QFrame,
+    QScrollArea,
+    QSizePolicy,
 )
 
 from .hardware_registry import (
@@ -56,28 +61,80 @@ class HardwareProfileDialog(QDialog):
 
         validate_profile(self.profile)
 
-        self.setWindowTitle("Hardware Profile Editor")
-        self.resize(850, 540)
+        self.setWindowTitle("Hardware Profile")
+        self.resize(820, 740)
 
-        layout = QVBoxLayout(self)
+        self.parameter_cards = {}
+        self.parameter_columns = 0
+        self.position_columns = 0
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 22, 24, 20)
+        root.setSpacing(14)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        content = QWidget()
+
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 8, 0)
+        layout.setSpacing(16)
+
+        header = QHBoxLayout()
+        header.setSpacing(14)
+
+        from .sly_design import navigation_icon
+
+        emblem = QLabel()
+        emblem.setObjectName("hardwareEmblem")
+
+        emblem.setPixmap(
+            navigation_icon(1).pixmap(QSize(30, 30))
+        )
+
+        emblem.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        emblem.setFixedSize(52, 52)
+
+        header.addWidget(emblem)
+
+        heading_layout = QVBoxLayout()
+        heading_layout.setSpacing(5)
 
         self.heading = QLabel(
             profile["manufacturer"] + " "
-            + profile["model"] + " | "
-            + profile["firmware"]
+            + profile["model"]
         )
 
-        layout.addWidget(self.heading)
+        self.heading.setObjectName("hardwareTitle")
+        self.heading.setWordWrap(True)
 
-        description = QLabel(
-            "Confirm physical positions directly on your hardware. "
-            "No audio recording is required."
+        heading_layout.addWidget(self.heading)
+
+        subtitle = QLabel(
+            "Firmware " + str(profile["firmware"])
+            + " · Hardware profile"
+            + " · Revision " + str(profile["revision"])
         )
 
-        description.setWordWrap(True)
-        layout.addWidget(description)
+        subtitle.setObjectName("hardwareMuted")
+        subtitle.setWordWrap(True)
 
-        self.parameter = QComboBox()
+        heading_layout.addWidget(subtitle)
+
+        header.addLayout(heading_layout, 1)
+
+        layout.addLayout(header)
+
+        section = QLabel("HARDWARE PARAMETERS")
+        section.setObjectName("hardwareSection")
+
+        layout.addWidget(section)
+
+        # Keep the existing selector as the internal state
+        # controller, without exposing another dropdown.
+        self.parameter = QComboBox(self)
 
         names = self.profile["parameters"]
 
@@ -92,59 +149,139 @@ class HardwareProfileDialog(QDialog):
         )
 
         self.parameter.addItems(ordered)
+        self.parameter.hide()
 
-        layout.addWidget(QLabel("Hardware parameter"))
-        layout.addWidget(self.parameter)
+        self.parameter_grid = QGridLayout()
+        self.parameter_grid.setSpacing(8)
 
-        legend = QLabel(
-            "Green: confirmed | Red: unavailable | "
-            "Grey: not verified"
+        for name in ordered:
+
+            tile = QPushButton()
+            tile.setObjectName("parameterTile")
+            tile.setCheckable(True)
+            tile.setMinimumHeight(57)
+
+            tile.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Preferred,
+            )
+
+            tile.setCursor(
+                Qt.CursorShape.PointingHandCursor
+            )
+
+            tile.clicked.connect(
+                lambda checked=False, n=name:
+                self.parameter.setCurrentText(n)
+            )
+
+            self.parameter_cards[name] = tile
+
+        layout.addLayout(self.parameter_grid)
+
+        self.reflow_parameters(3)
+
+        panel = QFrame()
+        panel.setObjectName("qualificationPanel")
+
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(16, 16, 16, 14)
+        panel_layout.setSpacing(13)
+
+        title_row = QHBoxLayout()
+
+        self.parameter_title = QLabel()
+        self.parameter_title.setObjectName("parameterTitle")
+        self.parameter_title.setWordWrap(True)
+
+        title_row.addWidget(self.parameter_title, 1)
+
+        self.confirmed_count = QLabel()
+        self.confirmed_count.setObjectName("hardwareMuted")
+
+        title_row.addWidget(self.confirmed_count)
+
+        panel_layout.addLayout(title_row)
+
+        description = QLabel(
+            "Click each value to qualify its physical availability."
         )
 
-        layout.addWidget(legend)
+        description.setObjectName("hardwareMuted")
+        description.setWordWrap(True)
+
+        panel_layout.addWidget(description)
 
         self.grid_widget = QWidget()
+        self.grid_widget.setObjectName("positionGrid")
+
         self.grid = QGridLayout(self.grid_widget)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(8)
 
-        layout.addWidget(self.grid_widget)
+        panel_layout.addWidget(self.grid_widget)
 
-        actions = QHBoxLayout()
-
-        self.confirm_all = QPushButton(
-            "Confirm All Documented"
+        legend = QLabel(
+            '<span style="color:#BBD972;">●</span> Available'
+            ' &nbsp; '
+            '<span style="color:#F09B9B;">●</span> Unavailable'
+            ' &nbsp; '
+            '<span style="color:#939BA7;">●</span> Not verified'
         )
 
-        self.reset = QPushButton(
-            "Reset Parameter"
-        )
+        legend.setObjectName("hardwareMuted")
+        legend.setWordWrap(True)
 
-        actions.addWidget(self.confirm_all)
-        actions.addWidget(self.reset)
+        panel_layout.addWidget(legend)
 
         self.add_position_button = QPushButton(
-            "Add Physical Position"
+            "+ Add physical position"
         )
 
-        actions.addWidget(self.add_position_button)
+        self.add_position_button.setObjectName("subtleAction")
 
         self.add_position_button.clicked.connect(
             self.add_physical_position
         )
 
-        layout.addLayout(actions)
+        panel_layout.addWidget(self.add_position_button)
+
+        divider = QFrame()
+        divider.setFixedHeight(1)
+        divider.setStyleSheet(
+            "background: #30353D; border: none;"
+        )
+
+        panel_layout.addWidget(divider)
+
+        self.advanced_toggle = QPushButton(
+            "Advanced settings    ▾"
+        )
+
+        self.advanced_toggle.setObjectName("advancedToggle")
+        self.advanced_toggle.setCheckable(True)
+
+        panel_layout.addWidget(self.advanced_toggle)
+
+        self.advanced_panel = QWidget()
+        self.advanced_panel.setObjectName("advancedPanel")
+
+        advanced = QVBoxLayout(self.advanced_panel)
+        advanced.setContentsMargins(0, 4, 0, 0)
+        advanced.setSpacing(12)
 
         self.priority_enabled = QCheckBox(
             "Enable acquisition preferences"
         )
 
         self.priority_enabled.setToolTip(
-            "Optional guidance only. "
-            "No physically available position is restricted."
+            "Preferences guide recommendations only."
         )
 
-        layout.addWidget(self.priority_enabled)
+        advanced.addWidget(self.priority_enabled)
 
-        ranges = QHBoxLayout()
+        ranges = QGridLayout()
+        ranges.setSpacing(8)
 
         self.minimum = QDoubleSpinBox()
         self.maximum = QDoubleSpinBox()
@@ -155,25 +292,183 @@ class HardwareProfileDialog(QDialog):
             widget.setRange(-10000, 10000)
             widget.setSingleStep(0.5)
 
-        ranges.addWidget(QLabel("Preferred minimum"))
-        ranges.addWidget(self.minimum)
-        ranges.addWidget(QLabel("Preferred maximum"))
-        ranges.addWidget(self.maximum)
+        ranges.addWidget(QLabel("Preferred minimum"), 0, 0)
+        ranges.addWidget(QLabel("Preferred maximum"), 0, 1)
+        ranges.addWidget(self.minimum, 1, 0)
+        ranges.addWidget(self.maximum, 1, 1)
 
-        layout.addLayout(ranges)
+        ranges.setColumnStretch(0, 1)
+        ranges.setColumnStretch(1, 1)
+
+        advanced.addLayout(ranges)
+
+        explanation = QLabel(
+            "Preferences never restrict physically "
+            "available positions."
+        )
+
+        explanation.setObjectName("hardwareMuted")
+        explanation.setWordWrap(True)
+
+        advanced.addWidget(explanation)
+
+        self.confirm_all = QPushButton(
+            "Confirm all documented positions"
+        )
+
+        self.reset = QPushButton(
+            "Reset this parameter"
+        )
+
+        advanced.addWidget(self.confirm_all)
+        advanced.addWidget(self.reset)
 
         self.summary = QLabel()
+        self.summary.setObjectName("hardwareMuted")
         self.summary.setWordWrap(True)
 
-        layout.addWidget(self.summary)
-        layout.addStretch()
+        advanced.addWidget(self.summary)
+
+        panel_layout.addWidget(self.advanced_panel)
+
+        self.advanced_panel.hide()
+
+        self.advanced_toggle.toggled.connect(
+            self.toggle_advanced
+        )
+
+        layout.addWidget(panel)
+        layout.addStretch(1)
+
+        scroll.setWidget(content)
+        root.addWidget(scroll, 1)
+
+        footer = QHBoxLayout()
+
+        storage_label = QLabel(
+            "Versioned hardware profile"
+        )
+
+        storage_label.setObjectName("hardwareMuted")
+        storage_label.setWordWrap(True)
+
+        footer.addWidget(storage_label, 1)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
             | QDialogButtonBox.StandardButton.Cancel
         )
 
-        layout.addWidget(self.buttons)
+        save_button = self.buttons.button(
+            QDialogButtonBox.StandardButton.Save
+        )
+
+        save_button.setText("Save profile")
+        save_button.setObjectName("profileSave")
+        save_button.setMinimumHeight(38)
+
+        footer.addWidget(self.buttons)
+
+        root.addLayout(footer)
+
+        self.setStyleSheet("""
+            QDialog {
+                background: #101216;
+            }
+
+            QScrollArea {
+                background: #101216;
+                border: none;
+            }
+
+            QLabel {
+                background: transparent;
+            }
+
+            QLabel#hardwareTitle {
+                color: #F0F2F5;
+                font-size: 26px;
+                font-weight: 600;
+            }
+
+            QLabel#hardwareEmblem {
+                background: #293329;
+                border-radius: 12px;
+            }
+
+            QLabel#hardwareMuted {
+                color: #939BA7;
+                font-size: 13px;
+            }
+
+            QLabel#hardwareSection {
+                color: #939BA7;
+                font-size: 11px;
+                font-weight: 500;
+            }
+
+            QLabel#parameterTitle {
+                color: #F0F2F5;
+                font-size: 23px;
+                font-weight: 600;
+            }
+
+            QPushButton#parameterTile {
+                background: #1C2026;
+                color: #F0F2F5;
+                border: 1px solid transparent;
+                border-radius: 9px;
+                text-align: left;
+                padding: 9px 12px;
+                font-size: 13px;
+                font-weight: 500;
+            }
+
+            QPushButton#parameterTile:hover {
+                border-color: #839C53;
+            }
+
+            QPushButton#parameterTile:checked {
+                background: #293329;
+                color: #BBD972;
+                border: 1px solid #46573C;
+            }
+
+            QFrame#qualificationPanel,
+            QWidget#positionGrid,
+            QWidget#advancedPanel {
+                background: #1C2026;
+                border: none;
+                border-radius: 12px;
+            }
+
+            QPushButton#advancedToggle,
+            QPushButton#subtleAction {
+                background: transparent;
+                border: none;
+                color: #939BA7;
+                text-align: left;
+                padding: 7px 0px;
+            }
+
+            QPushButton#advancedToggle:hover,
+            QPushButton#subtleAction:hover {
+                color: #BBD972;
+            }
+
+            QPushButton#profileSave {
+                color: #101216;
+                background: #BBD972;
+                border: none;
+                border-radius: 8px;
+                padding: 9px 18px;
+                font-weight: 600;
+            }
+
+            QPushButton#profileSave:hover {
+                background: #CBE68F;
+            }
+        """)
 
         self.parameter.currentTextChanged.connect(
             self.refresh
@@ -204,6 +499,107 @@ class HardwareProfileDialog(QDialog):
 
         self.refresh()
 
+    def toggle_advanced(self, expanded):
+
+        self.advanced_panel.setVisible(expanded)
+
+        self.advanced_toggle.setText(
+            "Advanced settings    ▴"
+            if expanded
+            else "Advanced settings    ▾"
+        )
+
+    def reflow_parameters(self, columns):
+
+        if columns == self.parameter_columns:
+            return
+
+        while self.parameter_grid.count():
+            self.parameter_grid.takeAt(0)
+
+        self.parameter_columns = columns
+
+        for index, tile in enumerate(
+            self.parameter_cards.values()
+        ):
+
+            self.parameter_grid.addWidget(
+                tile,
+                index // columns,
+                index % columns,
+            )
+
+        for column in range(3):
+
+            self.parameter_grid.setColumnStretch(
+                column,
+                1 if column < columns else 0,
+            )
+
+    def resizeEvent(self, event):
+
+        super().resizeEvent(event)
+
+        if not hasattr(self, "parameter_grid"):
+            return
+
+        width = event.size().width()
+
+        columns = (
+            1 if width < 430
+            else 2 if width < 650
+            else 3
+        )
+
+        self.reflow_parameters(columns)
+
+        if not hasattr(self, "grid"):
+            return
+
+        positions = (
+            3 if width < 430
+            else 4 if width < 650
+            else 6
+        )
+
+        if positions != self.position_columns:
+            self.position_columns = positions
+            self.refresh()
+
+    def update_parameter_cards(self):
+
+        current = self.parameter.currentText()
+
+        for name, tile in self.parameter_cards.items():
+
+            parameter = self.profile["parameters"][name]
+
+            confirmed = len(
+                parameter["confirmed_values"]
+            )
+
+            total = len(
+                parameter["physical_values"]
+            )
+
+            excluded = len(
+                parameter["excluded_values"]
+            )
+
+            tile.setText(
+                name + chr(10)
+                + f"{confirmed}/{total - excluded} confirmed"
+            )
+
+            tile.setChecked(name == current)
+
+        self.parameter_title.setText(current)
+
+        self.confirmed_count.setText(
+            str(len(self.current()["confirmed_values"]))
+            + " confirmed"
+        )
+
     def current(self):
 
         return self.profile["parameters"][
@@ -214,11 +610,16 @@ class HardwareProfileDialog(QDialog):
 
         parameter = self.current()
 
+        self.update_parameter_cards()
+
+        columns = self.position_columns or 6
+
         while self.grid.count():
 
             item = self.grid.takeAt(0)
 
             if item.widget():
+                item.widget().hide()
                 item.widget().deleteLater()
 
         for index, value in enumerate(
@@ -226,25 +627,37 @@ class HardwareProfileDialog(QDialog):
         ):
 
             button = QPushButton(f"{value:g}")
-            button.setMinimumHeight(44)
+            button.setMinimumHeight(36)
+            button.setCursor(
+                Qt.CursorShape.PointingHandCursor
+            )
 
             if value in parameter["confirmed_values"]:
 
-                color = "#28794c"
+                color = "#293C2B"
+                foreground = "#BBD972"
                 state = "Confirmed"
 
             elif value in parameter["excluded_values"]:
 
-                color = "#a53636"
+                color = "#49272D"
+                foreground = "#F09B9B"
                 state = "Unavailable"
 
             else:
 
-                color = "#454545"
+                color = "#30353D"
+                foreground = "#BDC3CC"
                 state = "Not verified"
 
             button.setStyleSheet(
-                f"background-color: {color}; color: white;"
+                f"background-color: {color};"
+                f"color: {foreground};"
+                "border: 1px solid transparent;"
+                "border-radius: 8px;"
+                "font-size: 14px;"
+                "font-weight: 500;"
+                "padding: 5px 8px;"
             )
 
             button.setToolTip(
@@ -257,7 +670,7 @@ class HardwareProfileDialog(QDialog):
             )
 
             self.grid.addWidget(
-                button, index // 8, index % 8
+                button, index // columns, index % columns
             )
 
         enabled = parameter.get("priority_enabled", True)

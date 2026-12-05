@@ -332,6 +332,32 @@ class WizardWindow(
             step.setCheckable(True)
             rail.addWidget(step)
             self.steps.append(step)
+        self.profile_library_button = button(
+            "Profile Library",
+            self.open_sly_profile_library,
+        )
+
+        self.profile_library_button.setObjectName("step")
+
+        self.profile_library_button.setIcon(
+            navigation_icon(0)
+        )
+
+        self.profile_library_button.setIconSize(
+            QSize(18, 18)
+        )
+
+        self.profile_library_button.setFixedHeight(32)
+
+        self.profile_library_button.setToolTip(
+            "Centralized hardware profiles"
+        )
+
+        rail.insertWidget(
+            rail.indexOf(self.steps[0]) + 1,
+            self.profile_library_button,
+        )
+
         self.capture_tracker_button = button(
             " Capture Tracker", lambda: self.navigate(9)
         )
@@ -407,6 +433,10 @@ class WizardWindow(
         self.capture_tracker_button.setToolTip("Capture Tracker")
 
         self.sidebar_titles[9] = "Tracker"
+
+        self.steps[0].setText("Home")
+        self.steps[0].setToolTip("Home")
+        self.sidebar_titles[0] = "Home"
 
         for step in self.steps:
             step.setFixedHeight(32)
@@ -558,39 +588,65 @@ class WizardWindow(
 
     def _welcome(self, layout):
 
-        layout.addWidget(
-            label("WORKSPACE / PROJECTS", "eyebrow")
+        from .sly_welcome import WelcomeExperience
+
+        self.welcome_experience = WelcomeExperience()
+
+        self.welcome_experience.intention.connect(
+            self.start_sly_intention
         )
+
+        layout.addWidget(self.welcome_experience)
+
+        from .sly_recent_projects import RecentProjects
 
         heading = QHBoxLayout()
-        heading.setSpacing(12)
 
-        heading.addWidget(label("Projects", "title"), 1)
-
-        self.new_button = button(
-            "+ New project", self.new_project, True
+        heading.addWidget(
+            label("Continue your work", "section"), 1
         )
 
-        self.open_button = button(
-            "Open project…", self.open_project_dialog
+        self.all_projects_button = button(
+            "View all projects  →",
+            self.toggle_project_library,
         )
 
-        heading.addWidget(self.open_button)
-        heading.addWidget(self.new_button)
+        self.all_projects_button.setStyleSheet(
+            "background: transparent; border: none;"
+            "color: #BBD972; font-weight: 500;"
+        )
+
+        heading.addWidget(self.all_projects_button)
 
         layout.addLayout(heading)
 
-        layout.addWidget(
-            label(
-                "Manage your capture projects and neural audio models.",
-                "muted",
-            )
+        self.compact_recent = RecentProjects()
+
+        self.compact_recent.activated.connect(
+            lambda path: self.open_project(Path(path))
         )
 
-        projects, box = card("Recent projects")
+        layout.addWidget(self.compact_recent)
+
+        projects, box = card("Project Library")
+
+        self.project_library_panel = projects
 
         toolbar = QHBoxLayout()
         toolbar.setSpacing(6)
+
+        self.open_button = button(
+            "Open project…",
+            self.open_project_dialog
+        )
+
+        self.new_button = button(
+            "New project",
+            self.new_project
+        )
+
+        toolbar.addWidget(self.open_button)
+        toolbar.addWidget(self.new_button)
 
         toolbar.addWidget(
             button(
@@ -656,6 +712,57 @@ class WizardWindow(
 
         layout.addWidget(projects, 1)
 
+        projects.hide()
+
+        layout.addStretch(1)
+
+
+    def open_sly_profile_library(self):
+
+        from .sly_profile_library import ProfileLibraryDialog
+
+        dialog = ProfileLibraryDialog(self)
+        dialog.exec()
+
+    def toggle_project_library(self):
+
+        panel = self.project_library_panel
+
+        opening = panel.isHidden()
+
+        panel.setVisible(opening)
+
+        self.compact_recent.setVisible(not opening)
+        self.welcome_experience.setVisible(not opening)
+
+        self.all_projects_button.setText(
+            "Back to home  →"
+            if opening
+            else "View all projects  →"
+        )
+
+    def start_sly_intention(self, intention):
+
+        if self.busy():
+            return
+
+        if intention in ("nam", "pnam"):
+
+            self.sly_creation_intention = intention
+
+            self.new_project()
+
+        elif intention == "enrich":
+
+            if self.workspace is None:
+                self.open_project_dialog()
+
+            if self.workspace is not None:
+                self.navigate(9)
+
+        elif intention == "combine":
+
+            self.navigate(8)
 
     def _update_project_actions(self):
         selected = self.recent.currentItem() is not None
@@ -2213,6 +2320,7 @@ class WizardWindow(
 
     def _refresh_recent(self):
         self.recent.clear()
+        compact_projects = []
         paths = self.settings.value("recent", [])
         if isinstance(paths, str):
             paths = [paths]
@@ -2231,6 +2339,15 @@ class WizardWindow(
             item = QListWidgetItem(f"{metadata.get('name') or path.name}\n{path}")
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             self.recent.addItem(item)
+
+            if len(compact_projects) < 3:
+                compact_projects.append(
+                    (path, metadata or {})
+                )
+
+        self.compact_recent.set_projects(
+            compact_projects
+        )
 
     def new_project(self):
         if self.busy():
