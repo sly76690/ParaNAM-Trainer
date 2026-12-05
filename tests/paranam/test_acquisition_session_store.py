@@ -199,3 +199,120 @@ def test_empty_store_does_not_create_directory(tmp_path):
 
     assert store.list_sessions() == []
     assert not root.exists()
+
+
+def test_active_storage_profile(tmp_path, monkeypatch):
+
+    from paranam import storage
+
+    profile = storage.Profile(
+        root=str(tmp_path / "workspace"),
+    )
+
+    monkeypatch.setattr(
+        storage, "active", lambda: profile
+    )
+
+    store = AcquisitionSessionStore()
+
+    assert store.root == (
+        tmp_path
+        / "workspace"
+        / "CaptureLibrary"
+        / "AcquisitionSessions"
+    )
+
+    assert not store.root.exists()
+
+
+def test_custom_library_override(tmp_path):
+
+    from paranam import storage
+
+    library = tmp_path / "custom_library"
+
+    profile = storage.Profile(
+        root=str(tmp_path / "workspace"),
+        paths={"library": str(library)},
+    )
+
+    store = AcquisitionSessionStore.from_profile(
+        profile
+    )
+
+    assert store.root == (
+        library / "AcquisitionSessions"
+    )
+
+
+def test_storage_mounts_preserved(tmp_path):
+
+    from paranam import storage
+
+    profile = storage.Profile(
+        root=str(tmp_path),
+        mounts=[str(tmp_path / "network")],
+    )
+
+    store = AcquisitionSessionStore.from_profile(
+        profile
+    )
+
+    assert store.mounts == tuple(profile.mounts)
+
+
+def test_offline_storage_refused(tmp_path):
+
+    from paranam import storage
+
+    network = tmp_path / "offline"
+
+    profile = storage.Profile(
+        root=str(network),
+        mounts=[str(network)],
+    )
+
+    store = AcquisitionSessionStore.from_profile(
+        profile
+    )
+
+    with pytest.raises(OSError, match="offline"):
+
+        store.list_sessions()
+
+    assert not network.exists()
+
+
+def test_relocated_library_resolution(tmp_path):
+
+    from paranam import storage
+
+    first = storage.Profile(
+        root=str(tmp_path / "original"),
+    )
+
+    second = storage.Profile(
+        root=str(tmp_path / "relocated"),
+    )
+
+    original = AcquisitionSessionStore.from_profile(
+        first
+    )
+
+    relocated = AcquisitionSessionStore.from_profile(
+        second
+    )
+
+    assert original.root != relocated.root
+    assert original.root.name == relocated.root.name
+
+
+def test_explicit_root_remains_independent(tmp_path):
+
+    root = tmp_path / "isolated"
+
+    store = AcquisitionSessionStore(root)
+
+    assert store.root == root
+    assert store.mounts == ()
+    assert not root.exists()

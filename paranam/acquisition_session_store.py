@@ -37,10 +37,30 @@ def fingerprint(payload):
 
 class AcquisitionSessionStore:
 
-    def __init__(self, root, mounts=()):
+    def __init__(self, root=None, mounts=()):
+
+        if root is None:
+
+            profile = storage.active()
+
+            root = (
+                profile.configured_path("library")
+                / "AcquisitionSessions"
+            )
+
+            mounts = profile.mounts
 
         self.root = Path(root).expanduser().absolute()
-        self.mounts = mounts
+        self.mounts = tuple(mounts)
+
+    @classmethod
+    def from_profile(cls, profile):
+
+        return cls(
+            profile.configured_path("library")
+            / "AcquisitionSessions",
+            mounts=profile.mounts,
+        )
 
     def path(self, identity):
 
