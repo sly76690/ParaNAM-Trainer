@@ -126,6 +126,116 @@ class CaptureTrackerPage(QWidget):
 
         layout.addWidget(self.table, 1)
 
+
+        self.enrichment_button = QPushButton(
+            "Progressive Enrichment"
+        )
+
+        self.enrichment_button.setToolTip(
+            "Extend an existing PNAM with new parameter dimensions"
+        )
+
+        self.enrichment_button.clicked.connect(
+            self.open_progressive_enrichment
+        )
+
+        layout.insertWidget(1, self.enrichment_button)
+
+
+    def open_progressive_enrichment(self):
+
+        from .rig_context_binding import (
+            active_reference,
+            resolve_reference,
+        )
+
+        from .rig_context_registry import RigContextRegistry
+
+        from .progressive_enrichment_ui import (
+            ProgressiveEnrichmentDialog,
+        )
+
+        workspace = self.wizard.workspace
+
+        if workspace is None:
+
+            QMessageBox.warning(
+                self,
+                "Progressive Enrichment",
+                "Open a project first.",
+            )
+
+            return
+
+        if self.wizard.busy():
+
+            QMessageBox.warning(
+                self,
+                "Progressive Enrichment",
+                "Stop the current operation first.",
+            )
+
+            return
+
+        if workspace.project.capture_type != "parametric":
+
+            QMessageBox.warning(
+                self,
+                "Progressive Enrichment",
+                "A parametric source project is required.",
+            )
+
+            return
+
+        try:
+
+            registry = RigContextRegistry()
+
+            reference = active_reference(
+                workspace.project, registry
+            )
+
+            if reference is None:
+
+                answer = QMessageBox.question(
+                    self,
+                    "Progressive Enrichment",
+                    "This project has no active Rig Context. "
+                    "Open Rig Context to qualify its settings?",
+                )
+
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+
+                self.open_rig_context()
+
+                reference = active_reference(
+                    workspace.project, registry
+                )
+
+                if reference is None:
+                    return
+
+            context = resolve_reference(
+                reference, registry
+            )
+
+            dialog = ProgressiveEnrichmentDialog(
+                workspace.project,
+                context,
+                self,
+            )
+
+            dialog.exec()
+
+        except (OSError, ValueError, KeyError, TypeError) as error:
+
+            QMessageBox.warning(
+                self,
+                "Progressive Enrichment",
+                str(error),
+            )
+
     def open_rig_context(self):
 
         workspace = self.wizard.workspace
