@@ -285,7 +285,7 @@ def main():
 
     # Match the icon embedded in the Win32 launcher; retain the bundled
     # PNG fallback for other platforms and unfrozen development launches.
-    window_icon_path = asset_path("TTSLogo.png")
+    window_icon_path = asset_path("SLYLogo.svg")
     if sys.platform == "win32":
         windows_icon = asset_path("paranam.ico")
         if windows_icon.is_file():
@@ -295,12 +295,12 @@ def main():
         window_icon = QIcon(str(asset_path("TTSLogo.png")))
     app.setWindowIcon(window_icon)
     pixmap = QPixmap(520, 230)
-    pixmap.fill(QColor("#1b1b1b"))
+    pixmap.fill(QColor("#101216"))
     splash = QSplashScreen(pixmap)
     splash.showMessage(
         f"{APP_NAME} {DISPLAY_VERSION}\nLoading the capture and training engines…",
         Qt.AlignmentFlag.AlignCenter,
-        QColor("#bf0000"),
+        QColor("#BBD972"),
     )
     splash.show()
     app.processEvents()
