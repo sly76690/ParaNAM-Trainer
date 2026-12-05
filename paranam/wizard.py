@@ -1201,12 +1201,37 @@ class WizardWindow(
         self.virtual_page = VirtualReampPage(self)
         layout.addWidget(self.virtual_page)
 
+    def release_application_filters(self):
+        """Release Python event filters before Qt shutdown."""
+        app = QApplication.instance()
+
+        if app is None:
+            return
+
+        wheel_guard = getattr(self, "_value_wheel_guard", None)
+
+        if wheel_guard is not None:
+            app.removeEventFilter(wheel_guard)
+
+        feedback = getattr(self, "_calculation_feedback", None)
+
+        if feedback is not None:
+            feedback.reveal.stop()
+            feedback.dismiss.stop()
+            feedback.overlay.timer.stop()
+            app.removeEventFilter(feedback.guard)
+            feedback.overlay.hide()
+
     def closeEvent(self, event):
         if getattr(self, "virtual_page", None) and self.virtual_page.running():
             self.virtual_page.cancel()
             event.ignore()
             return
+
         super().closeEvent(event)
+
+        if event.isAccepted():
+            self.release_application_filters()
 
     def _training(self, layout):
         layout.addWidget(label("TURN CAPTURES INTO AN INSTRUMENT", "eyebrow"))
