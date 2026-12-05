@@ -235,3 +235,128 @@ def test_switch_distance():
         {"Mode": "Red"},
         {"Mode": ["Yellow", "Red"]},
     ) == 1.0
+
+
+def test_weighted_numeric_distance():
+
+    axes = {
+        "Gain": [0, 10],
+        "Bass": [0, 5],
+    }
+
+    assert normalized_distance(
+        {"Gain": 0, "Bass": 0},
+        {"Gain": 10, "Bass": 5},
+        axes,
+        {"Bass": 3.0},
+    ) == 4.0
+
+
+def test_weighted_switch_distance():
+
+    assert normalized_distance(
+        {"Mode": "Yellow"},
+        {"Mode": "Red"},
+        {"Mode": ["Yellow", "Red"]},
+        {"Mode": 2.0},
+    ) == 2.0
+
+
+def test_default_weights_preserve_selection(grid):
+
+    project, covered = grid
+
+    original = plan_acquisitions(
+        project, covered, 20
+    )
+
+    weighted = plan_acquisitions(
+        project,
+        covered,
+        20,
+        weights={
+            "Gain": 1.0,
+            "Lead 2 Drive": 1.0,
+            "Bass": 1.0,
+        },
+    )
+
+    assert original.proposals == weighted.proposals
+
+
+def test_weights_change_selection(grid):
+
+    project, covered = grid
+
+    first = plan_acquisitions(
+        project,
+        covered,
+        12,
+        weights={"Bass": 0.1},
+    )
+
+    second = plan_acquisitions(
+        project,
+        covered,
+        12,
+        weights={"Bass": 10.0},
+    )
+
+    assert first.proposals != second.proposals
+
+
+@pytest.mark.parametrize("value", [
+    0,
+    -1,
+    True,
+    float("nan"),
+    float("inf"),
+    "high",
+])
+def test_invalid_weight_rejected(grid, value):
+
+    project, covered = grid
+
+    with pytest.raises(ValueError, match="weight"):
+
+        plan_acquisitions(
+            project,
+            covered,
+            10,
+            weights={"Bass": value},
+        )
+
+
+def test_unknown_weight_rejected(grid):
+
+    project, covered = grid
+
+    with pytest.raises(ValueError, match="Unknown"):
+
+        plan_acquisitions(
+            project,
+            covered,
+            10,
+            weights={"Unknown": 2.0},
+        )
+
+
+def test_weights_preserved(grid):
+
+    project, covered = grid
+
+    weights = {
+        "Bass": 2.0,
+        "Gain": 1.5,
+    }
+
+    before = deepcopy(weights)
+
+    plan_acquisitions(
+        project,
+        covered,
+        10,
+        weights=weights,
+    )
+
+    assert weights == before

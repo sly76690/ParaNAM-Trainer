@@ -22,11 +22,14 @@ class AcquisitionPlan:
     remaining_after_session: int
 
 
-def normalized_distance(a, b, axes):
+def normalized_distance(a, b, axes, weights=None):
 
+    weights = weights or {}
     distance = 0.0
 
     for name, values in axes.items():
+
+        weight = weights.get(name, 1.0)
 
         numeric = all(
             isinstance(v, Real)
@@ -39,13 +42,13 @@ def normalized_distance(a, b, axes):
             span = max(values) - min(values)
 
             if span:
-                distance += (
+                distance += weight * (
                     (a[name] - b[name]) / span
                 ) ** 2
 
         else:
 
-            distance += float(
+            distance += weight * float(
                 a[name] != b[name]
             )
 
@@ -58,6 +61,7 @@ def plan_acquisitions(
     budget,
     *,
     reserved=(),
+    weights=None,
     max_grid=50000,
 ):
 
@@ -79,6 +83,22 @@ def plan_acquisitions(
         not values for values in axes.values()
     ):
         raise ValueError("Empty acquisition grid")
+
+    weights = dict(weights or {})
+
+    if set(weights) - set(axes):
+        raise ValueError("Unknown weighted parameter")
+
+    for name, value in weights.items():
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, Real)
+            or not isfinite(value)
+            or value <= 0
+        ):
+            raise ValueError(
+                f"Invalid parameter weight: {name}"
+            )
 
     total = prod(
         len(values) for values in axes.values()
@@ -157,7 +177,7 @@ def plan_acquisitions(
         identity: min(
             (
                 normalized_distance(
-                    point, other, axes
+                    point, other, axes, weights
                 )
                 for other in occupied.values()
             ),
@@ -183,7 +203,7 @@ def plan_acquisitions(
             distances[identity] = min(
                 distances[identity],
                 normalized_distance(
-                    candidate, point, axes
+                    candidate, point, axes, weights
                 ),
             )
 
