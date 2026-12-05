@@ -230,3 +230,138 @@ def test_context_mismatch_rejected(environment):
             context,
             [knob("Bass")],
         )
+
+
+def test_historical_coordinates_exposed(environment):
+
+    source, context = environment
+    source = source.model_copy(deep=True)
+
+    assert len(source.entries) == 25
+
+    for index, entry in enumerate(source.entries):
+        entry.split = (
+            "train" if index < 20 else "validation"
+        )
+
+    preview = preview_enrichment(
+        source, context, [knob("Bass")]
+    )
+
+    assert len(preview.historical_train) == 20
+    assert len(preview.historical_validation) == 5
+
+    assert all(
+        point["Bass"] == 5.5
+        for point in (
+            preview.historical_train
+            + preview.historical_validation
+        )
+    )
+
+
+def test_historical_splits_remain_independent(environment):
+
+    source, context = environment
+
+    preview = preview_enrichment(
+        source, context, [knob("Bass")]
+    )
+
+    train = {
+        tuple(sorted(point.items()))
+        for point in preview.historical_train
+    }
+
+    validation = {
+        tuple(sorted(point.items()))
+        for point in preview.historical_validation
+    }
+
+    assert not train & validation
+
+
+def test_historical_coordinates_are_independent(environment):
+
+    source, context = environment
+
+    before = source.model_dump(mode="json")
+
+    preview = preview_enrichment(
+        source, context, [knob("Bass")]
+    )
+
+    preview.historical_train[0]["Gain"] = 99
+    preview.historical_validation.clear()
+
+    assert source.model_dump(mode="json") == before
+
+
+def test_native_acquisition_planner_integration(environment):
+
+    from paranam.acquisition_session import plan_session
+
+    source, context = environment
+    source = source.model_copy(deep=True)
+
+    assert len(source.entries) == 25
+
+    for index, entry in enumerate(source.entries):
+        entry.split = (
+            "train" if index < 20 else "validation"
+        )
+
+    preview = preview_enrichment(
+        source, context, [knob("Bass")]
+    )
+
+    plan = plan_session(
+        preview.project,
+        preview.historical_train,
+        preview.historical_validation,
+        15,
+        validation_count=3,
+    )
+
+    assert plan.existing_train == 20
+    assert plan.existing_validation == 5
+
+    assert len(plan.train) == 12
+    assert len(plan.validation) == 3
+
+    assert plan.planned_count == 15
+
+
+def test_planner_excludes_historical_candidates(environment):
+
+    from paranam.acquisition_session import plan_session
+    from paranam.capture_manager import key
+
+    source, context = environment
+
+    preview = preview_enrichment(
+        source, context, [knob("Bass")]
+    )
+
+    plan = plan_session(
+        preview.project,
+        preview.historical_train,
+        preview.historical_validation,
+        25,
+        validation_count=5,
+    )
+
+    historical = {
+        key(point)
+        for point in (
+            preview.historical_train
+            + preview.historical_validation
+        )
+    }
+
+    proposed = {
+        key(point)
+        for point in plan.train + plan.validation
+    }
+
+    assert not historical & proposed

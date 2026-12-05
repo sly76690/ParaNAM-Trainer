@@ -1,6 +1,6 @@
 """Non-destructive progressive enrichment planning."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import prod
 
 from .capture_manager import (
@@ -22,6 +22,8 @@ class EnrichmentPreview:
     historical_candidates: int
     rejected_candidates: int
     theoretical_remaining: int
+    historical_train: list = field(default_factory=list)
+    historical_validation: list = field(default_factory=list)
 
 
 def parameter_axis(control):
@@ -120,6 +122,8 @@ def preview_enrichment(
     )
 
     candidates = set()
+    historical_train = []
+    historical_validation = []
     rejected = 0
 
     from .capture_manager import (
@@ -155,13 +159,22 @@ def preview_enrichment(
                     "Coordinate modification refused"
                 )
 
-            candidates.add(
-                combination_key(
-                    target,
-                    validated,
-                    entry.split,
-                )
+            identity = combination_key(
+                target,
+                validated,
+                entry.split,
             )
+
+            if identity not in candidates:
+
+                destination = (
+                    historical_train
+                    if entry.split == "train"
+                    else historical_validation
+                )
+
+                destination.append(dict(validated))
+                candidates.add(identity)
 
         except (ValueError, TypeError, KeyError):
 
@@ -174,6 +187,8 @@ def preview_enrichment(
         total_combinations=total,
         historical_candidates=len(candidates),
         rejected_candidates=rejected,
+        historical_train=historical_train,
+        historical_validation=historical_validation,
         theoretical_remaining=max(
             0, total - len(candidates)
         ),
