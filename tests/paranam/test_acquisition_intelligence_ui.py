@@ -150,3 +150,35 @@ def test_deselect_disables_acquisition_button(dialog):
     dialog.rows["Bass"][0].setChecked(False)
 
     assert not dialog.acquisition_button.isEnabled()
+
+
+def test_compact_settings_groups(planner):
+
+    from PySide6.QtWidgets import QGroupBox
+
+    groups = {
+        group.title()
+        for group in planner.findChildren(QGroupBox)
+    }
+
+    assert "Session Settings" in groups
+    assert "Parameter Weights" in groups
+
+
+def test_proposal_table_prioritized(planner):
+
+    assert planner.table.minimumHeight() >= 260
+    assert planner.table.verticalHeader().isHidden()
+
+
+def test_compact_summary_preserves_information(planner):
+
+    planner.generate_plan()
+
+    text = planner.summary.text()
+
+    assert "Historical candidates" in text
+    assert "New captures" in text
+    assert "Train: 12" in text
+    assert "Validation: 3" in text
+    assert "Remaining: 110" in text

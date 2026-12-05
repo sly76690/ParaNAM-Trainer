@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QFormLayout,
+    QGroupBox,
     QLabel,
     QSpinBox,
     QDoubleSpinBox,
@@ -31,7 +32,7 @@ class AcquisitionIntelligenceDialog(QDialog):
         self.weights = {}
 
         self.setWindowTitle("Acquisition Intelligence")
-        self.resize(960, 720)
+        self.resize(1000, 740)
 
         layout = QVBoxLayout(self)
 
@@ -46,8 +47,19 @@ class AcquisitionIntelligenceDialog(QDialog):
             f"{preview.historical_candidates}"
         ))
 
-        form = QFormLayout()
-        layout.addLayout(form)
+        settings_layout = QHBoxLayout()
+        layout.addLayout(settings_layout)
+
+        session_group = QGroupBox("Session Settings")
+        form = QFormLayout(session_group)
+        form.setSpacing(6)
+
+        weights_group = QGroupBox("Parameter Weights")
+        weights_form = QFormLayout(weights_group)
+        weights_form.setSpacing(6)
+
+        settings_layout.addWidget(session_group, 1)
+        settings_layout.addWidget(weights_group, 1)
 
         self.strategy = QComboBox()
 
@@ -96,8 +108,8 @@ class AcquisitionIntelligenceDialog(QDialog):
 
             self.weights[name] = editor
 
-            form.addRow(
-                f"{name} weight",
+            weights_form.addRow(
+                name,
                 editor,
             )
 
@@ -141,7 +153,10 @@ class AcquisitionIntelligenceDialog(QDialog):
             QHeaderView.ResizeMode.Stretch
         )
 
-        layout.addWidget(self.table)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setMinimumHeight(260)
+
+        layout.addWidget(self.table, 1)
 
         notice = QLabel(
             "Planning only. Historical recordings remain "
@@ -289,16 +304,13 @@ class AcquisitionIntelligenceDialog(QDialog):
             )
 
             self.summary.setText(
-                f"Historical train candidates: "
-                f"{plan.existing_train}\n"
-                f"Historical validation candidates: "
-                f"{plan.existing_validation}\n"
-                f"New training captures: "
-                f"{len(plan.train)}\n"
-                f"New validation captures: "
-                f"{len(plan.validation)}\n"
-                f"Remaining eligible coordinates: "
-                f"{plan.remaining_after_session}\n"
+                f"Historical candidates — "
+                f"Train: {plan.existing_train} | "
+                f"Validation: {plan.existing_validation}\n"
+                f"New captures — "
+                f"Train: {len(plan.train)} | "
+                f"Validation: {len(plan.validation)} | "
+                f"Remaining: {plan.remaining_after_session}\n"
                 f"Displayed proposals: "
                 f"{len(displayed)} / {plan.planned_count}"
             )
