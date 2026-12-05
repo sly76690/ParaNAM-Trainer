@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QFormLayout,
     QGroupBox,
+    QMessageBox,
     QLabel,
     QSpinBox,
     QDoubleSpinBox,
@@ -20,14 +21,39 @@ from PySide6.QtWidgets import (
 
 from .acquisition_session import plan_session
 
+from .acquisition_session_store import (
+    AcquisitionSessionStore,
+    fingerprint,
+)
+
+from .acquisition_progress_store import (
+    AcquisitionProgressStore,
+)
+
 
 class AcquisitionIntelligenceDialog(QDialog):
 
-    def __init__(self, preview, parent=None):
+    def __init__(
+        self,
+        preview,
+        parent=None,
+        *,
+        source_project=None,
+        session_store=None,
+    ):
 
         super().__init__(parent)
 
         self.preview = preview
+        self.source_project = source_project
+        self.session_store = session_store
+        self.saved_session_id = None
+
+        self.source_fingerprint = (
+            fingerprint(source_project.model_dump(mode="json"))
+            if source_project is not None
+            else None
+        )
         self.plan = None
         self.weights = {}
 
@@ -124,6 +150,14 @@ class AcquisitionIntelligenceDialog(QDialog):
         reset = QPushButton("Reset Weights")
         controls.addWidget(reset)
 
+        self.save_button = QPushButton("Save Session")
+        self.save_button.setEnabled(False)
+        controls.addWidget(self.save_button)
+
+        self.save_button.clicked.connect(
+            self.save_session
+        )
+
         self.summary = QLabel(
             "Configure the next acquisition session."
         )
@@ -194,6 +228,8 @@ class AcquisitionIntelligenceDialog(QDialog):
 
     def invalidate_plan(self, *_):
 
+        self.save_button.setEnabled(False)
+        self.saved_session_id = None
         self.plan = None
         self.table.setRowCount(0)
         self.coverage.setValue(0)
@@ -315,10 +351,82 @@ class AcquisitionIntelligenceDialog(QDialog):
                 f"{len(displayed)} / {plan.planned_count}"
             )
 
+            self.save_button.setEnabled(
+                self.source_project is not None
+                and plan.planned_count > 0
+            )
+
         except (ValueError, TypeError, KeyError) as exc:
 
+            self.save_button.setEnabled(False)
             self.plan = None
             self.table.setRowCount(0)
             self.coverage.setValue(0)
             self.coverage.setFormat("Invalid plan")
             self.summary.setText(str(exc))
+
+
+    def save_session(self, *_):
+
+        if (
+            self.plan is None
+            or self.source_project is None
+            or self.plan.planned_count == 0
+        ):
+            return
+
+        try:
+
+            current_fingerprint = fingerprint(
+                self.source_project.model_dump(mode="json")
+            )
+
+            if current_fingerprint != self.source_fingerprint:
+
+                raise ValueError(
+                    "Source project changed. "
+                    "Reopen Progressive Enrichment."
+                )
+
+            if self.session_store is None:
+                self.session_store = AcquisitionSessionStore()
+
+            store = self.session_store
+
+            if self.saved_session_id is None:
+
+                self.saved_session_id = store.create(
+                    source_project=self.source_project.name,
+                    source_fingerprint=self.source_fingerprint,
+                    target_context=self.preview.context,
+                    target_project=self.preview.project,
+                    plan=self.plan,
+                    weights={
+                        name: editor.value()
+                        for name, editor
+                        in self.weights.items()
+                    },
+                )
+
+            progress = AcquisitionProgressStore(store)
+
+            progress.initialize(self.saved_session_id)
+
+            self.save_button.setEnabled(False)
+
+            QMessageBox.information(
+                self,
+                "Session saved",
+                f"Session: {self.saved_session_id}\\n"
+                f"Planned captures: {self.plan.planned_count}\\n"
+                f"Storage: {store.root}\\n\\n"
+                "Planning only. Audio qualification required.",
+            )
+
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+
+            QMessageBox.warning(
+                self,
+                "Session save failed",
+                str(exc),
+            )

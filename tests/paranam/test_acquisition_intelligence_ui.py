@@ -182,3 +182,197 @@ def test_compact_summary_preserves_information(planner):
     assert "Train: 12" in text
     assert "Validation: 3" in text
     assert "Remaining: 110" in text
+
+
+@pytest.fixture
+def persistent_planner(dialog, tmp_path, monkeypatch):
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from paranam.acquisition_session_store import (
+        AcquisitionSessionStore,
+    )
+
+    select_bass(dialog, "0, 1, 2, 3, 4, 5.5")
+
+    store = AcquisitionSessionStore(
+        tmp_path / "sessions"
+    )
+
+    messages = []
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *args: messages.append(
+            ("info", args[-1])
+        ),
+    )
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda *args: messages.append(
+            ("warning", args[-1])
+        ),
+    )
+
+    widget = AcquisitionIntelligenceDialog(
+        dialog.preview,
+        source_project=dialog.source_project,
+        session_store=store,
+    )
+
+    yield widget, store, messages
+
+    widget.close()
+
+
+def test_save_disabled_without_plan(persistent_planner):
+
+    widget, store, messages = persistent_planner
+
+    assert not widget.save_button.isEnabled()
+    assert store.list_sessions() == []
+
+
+def test_save_enabled_after_generation(persistent_planner):
+
+    widget, store, messages = persistent_planner
+
+    widget.generate_plan()
+
+    assert widget.save_button.isEnabled()
+
+
+def test_graphical_session_save(persistent_planner):
+
+    widget, store, messages = persistent_planner
+
+    widget.generate_plan()
+    widget.save_session()
+
+    sessions = store.list_sessions()
+
+    assert len(sessions) == 1
+    assert sessions[0]["plan"] == widget.plan.to_dict()
+    assert messages[-1][0] == "info"
+    assert not widget.save_button.isEnabled()
+
+
+def test_graphical_progress_initialization(persistent_planner):
+
+    from paranam.acquisition_progress_store import (
+        AcquisitionProgressStore,
+    )
+
+    widget, store, messages = persistent_planner
+
+    widget.generate_plan()
+    widget.save_session()
+
+    progress = AcquisitionProgressStore(store).load(
+        widget.saved_session_id
+    )
+
+    assert progress["revision"] == 0
+
+    items = progress["progress"]["items"]
+
+    assert len(items) == 15
+
+    assert all(
+        item["state"] == "pending"
+        for item in items.values()
+    )
+
+
+def test_repeated_save_does_not_duplicate(persistent_planner):
+
+    widget, store, messages = persistent_planner
+
+    widget.generate_plan()
+    widget.save_session()
+    widget.save_session()
+
+    assert len(store.list_sessions()) == 1
+
+
+def test_changed_settings_disable_save(persistent_planner):
+
+    widget, store, messages = persistent_planner
+
+    widget.generate_plan()
+    widget.budget.setValue(8)
+
+    assert not widget.save_button.isEnabled()
+    assert widget.plan is None
+
+
+def test_source_change_blocks_save(persistent_planner):
+
+    widget, store, messages = persistent_planner
+
+    widget.generate_plan()
+
+    widget.source_project.name = "Changed source"
+
+    widget.save_session()
+
+    assert messages[-1][0] == "warning"
+    assert store.list_sessions() == []
+
+
+def test_saved_weights_preserved(persistent_planner):
+
+    widget, store, messages = persistent_planner
+
+    widget.weights["Bass"].setValue(2.5)
+
+    widget.generate_plan()
+    widget.save_session()
+
+    payload = store.load(
+        widget.saved_session_id
+    )
+
+    assert payload["weights"]["Bass"] == 2.5
+
+
+def test_progress_failure_can_be_retried(
+    persistent_planner, monkeypatch
+):
+
+    from paranam.acquisition_progress_store import (
+        AcquisitionProgressStore,
+    )
+
+    widget, store, messages = persistent_planner
+
+    original = AcquisitionProgressStore.initialize
+
+    def fail(*args):
+        raise OSError("Simulated storage error")
+
+    monkeypatch.setattr(
+        AcquisitionProgressStore,
+        "initialize",
+        fail,
+    )
+
+    widget.generate_plan()
+    widget.save_session()
+
+    assert messages[-1][0] == "warning"
+    assert len(store.list_sessions()) == 1
+
+    monkeypatch.setattr(
+        AcquisitionProgressStore,
+        "initialize",
+        original,
+    )
+
+    widget.save_session()
+
+    assert messages[-1][0] == "info"
+    assert len(store.list_sessions()) == 1

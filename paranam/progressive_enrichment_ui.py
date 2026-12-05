@@ -356,6 +356,7 @@ class ProgressiveEnrichmentDialog(QDialog):
         dialog = AcquisitionIntelligenceDialog(
             self.preview,
             self,
+            source_project=self.source_project,
         )
 
         dialog.exec()
