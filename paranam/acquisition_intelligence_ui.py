@@ -1,0 +1,312 @@
+"""Non-destructive acquisition intelligence planning dialog."""
+
+from PySide6.QtWidgets import (
+    QDialog,
+    QVBoxLayout,
+    QHBoxLayout,
+    QFormLayout,
+    QLabel,
+    QSpinBox,
+    QDoubleSpinBox,
+    QComboBox,
+    QPushButton,
+    QDialogButtonBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QHeaderView,
+    QProgressBar,
+)
+
+from .acquisition_session import plan_session
+
+
+class AcquisitionIntelligenceDialog(QDialog):
+
+    def __init__(self, preview, parent=None):
+
+        super().__init__(parent)
+
+        self.preview = preview
+        self.plan = None
+        self.weights = {}
+
+        self.setWindowTitle("Acquisition Intelligence")
+        self.resize(960, 720)
+
+        layout = QVBoxLayout(self)
+
+        layout.addWidget(QLabel(
+            "<h2>SLY Acquisition Intelligence</h2>"
+        ))
+
+        layout.addWidget(QLabel(
+            f"Target dimensions: {len(preview.axes)} | "
+            f"Theoretical grid: {preview.total_combinations} | "
+            f"Historical candidates: "
+            f"{preview.historical_candidates}"
+        ))
+
+        form = QFormLayout()
+        layout.addLayout(form)
+
+        self.strategy = QComboBox()
+
+        self.strategy.addItem(
+            "Smart Sampling — Weighted Maximin",
+            "smart",
+        )
+
+        self.strategy.addItem(
+            "Exhaustive — All eligible coordinates",
+            "exhaustive",
+        )
+
+        form.addRow("Strategy", self.strategy)
+
+        self.budget = QSpinBox()
+        self.budget.setRange(
+            0, min(50000, preview.theoretical_remaining)
+        )
+        self.budget.setValue(
+            min(15, self.budget.maximum())
+        )
+
+        form.addRow("Session budget", self.budget)
+
+        self.validation = QSpinBox()
+        self.validation.setRange(
+            0, self.budget.value()
+        )
+        self.validation.setValue(
+            min(3, self.budget.value())
+        )
+
+        form.addRow(
+            "New validation captures",
+            self.validation,
+        )
+
+        for name in preview.axes:
+
+            editor = QDoubleSpinBox()
+            editor.setRange(0.1, 10.0)
+            editor.setDecimals(2)
+            editor.setSingleStep(0.1)
+            editor.setValue(1.0)
+
+            self.weights[name] = editor
+
+            form.addRow(
+                f"{name} weight",
+                editor,
+            )
+
+        controls = QHBoxLayout()
+        layout.addLayout(controls)
+
+        self.generate_button = QPushButton(
+            "Generate Acquisition Plan"
+        )
+        controls.addWidget(self.generate_button)
+
+        reset = QPushButton("Reset Weights")
+        controls.addWidget(reset)
+
+        self.summary = QLabel(
+            "Configure the next acquisition session."
+        )
+        self.summary.setWordWrap(True)
+        layout.addWidget(self.summary)
+
+        self.coverage = QProgressBar()
+        self.coverage.setRange(0, 1000)
+        self.coverage.setValue(0)
+        layout.addWidget(self.coverage)
+
+        names = list(preview.axes)
+
+        self.table = QTableWidget(
+            0, len(names) + 2
+        )
+
+        self.table.setHorizontalHeaderLabels(
+            ["#", "Split"] + names
+        )
+
+        self.table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+
+        self.table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+
+        layout.addWidget(self.table)
+
+        notice = QLabel(
+            "Planning only. Historical recordings remain "
+            "candidates pending audio qualification. "
+            "No capture, training or project creation."
+        )
+        notice.setWordWrap(True)
+        layout.addWidget(notice)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Close
+        )
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+        self.budget.valueChanged.connect(
+            self.budget_changed
+        )
+        self.validation.valueChanged.connect(
+            self.invalidate_plan
+        )
+        self.strategy.currentIndexChanged.connect(
+            self.strategy_changed
+        )
+
+        for editor in self.weights.values():
+            editor.valueChanged.connect(
+                self.invalidate_plan
+            )
+
+        reset.clicked.connect(self.reset_weights)
+        self.generate_button.clicked.connect(
+            self.generate_plan
+        )
+
+    def invalidate_plan(self, *_):
+
+        self.plan = None
+        self.table.setRowCount(0)
+        self.coverage.setValue(0)
+        self.coverage.setFormat(
+            "Generate a new plan"
+        )
+        self.summary.setText(
+            "Settings changed. Generate a new plan."
+        )
+
+    def budget_changed(self, *_):
+
+        self.validation.setMaximum(
+            self.budget.value()
+        )
+        self.invalidate_plan()
+
+    def strategy_changed(self, *_):
+
+        exhaustive = (
+            self.strategy.currentData()
+            == "exhaustive"
+        )
+
+        self.budget.setEnabled(not exhaustive)
+
+        if exhaustive:
+            self.budget.setValue(
+                self.budget.maximum()
+            )
+
+        self.invalidate_plan()
+
+    def reset_weights(self):
+
+        for editor in self.weights.values():
+            editor.setValue(1.0)
+
+        self.invalidate_plan()
+
+    def generate_plan(self, *_):
+
+        self.invalidate_plan()
+
+        try:
+
+            self.plan = plan_session(
+                self.preview.project,
+                self.preview.historical_train,
+                self.preview.historical_validation,
+                self.budget.value(),
+                validation_count=self.validation.value(),
+                weights={
+                    name: editor.value()
+                    for name, editor
+                    in self.weights.items()
+                },
+            )
+
+            plan = self.plan
+
+            proposals = [
+                ("Train", point)
+                for point in plan.train
+            ] + [
+                ("Validation", point)
+                for point in plan.validation
+            ]
+
+            # Limit rendered rows without discarding the plan.
+            displayed = proposals[:2000]
+
+            self.table.setRowCount(len(displayed))
+
+            for row, (split, point) in enumerate(displayed):
+
+                values = [
+                    row + 1,
+                    split,
+                ] + [
+                    point[name]
+                    for name in self.preview.axes
+                ]
+
+                for column, value in enumerate(values):
+
+                    self.table.setItem(
+                        row,
+                        column,
+                        QTableWidgetItem(str(value)),
+                    )
+
+            total = self.preview.total_combinations
+
+            potential = (
+                self.preview.historical_candidates
+                + plan.planned_count
+            )
+
+            ratio = potential / total if total else 0
+
+            self.coverage.setValue(
+                min(1000, round(ratio * 1000))
+            )
+
+            self.coverage.setFormat(
+                f"{ratio * 100:.1f}% potential coverage"
+            )
+
+            self.summary.setText(
+                f"Historical train candidates: "
+                f"{plan.existing_train}\n"
+                f"Historical validation candidates: "
+                f"{plan.existing_validation}\n"
+                f"New training captures: "
+                f"{len(plan.train)}\n"
+                f"New validation captures: "
+                f"{len(plan.validation)}\n"
+                f"Remaining eligible coordinates: "
+                f"{plan.remaining_after_session}\n"
+                f"Displayed proposals: "
+                f"{len(displayed)} / {plan.planned_count}"
+            )
+
+        except (ValueError, TypeError, KeyError) as exc:
+
+            self.plan = None
+            self.table.setRowCount(0)
+            self.coverage.setValue(0)
+            self.coverage.setFormat("Invalid plan")
+            self.summary.setText(str(exc))

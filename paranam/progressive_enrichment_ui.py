@@ -156,6 +156,18 @@ class ProgressiveEnrichmentDialog(QDialog):
 
         layout.addWidget(self.coverage)
 
+        self.acquisition_button = QPushButton(
+            "Acquisition Intelligence"
+        )
+
+        self.acquisition_button.setEnabled(False)
+
+        self.acquisition_button.clicked.connect(
+            self.open_acquisition_intelligence
+        )
+
+        layout.addWidget(self.acquisition_button)
+
         self.notice = QLabel(
             "Planning only. Candidates require "
             "integrity, provenance and calibration review."
@@ -272,6 +284,8 @@ class ProgressiveEnrichmentDialog(QDialog):
 
     def refresh_preview(self, *_):
 
+        self.acquisition_button.setEnabled(False)
+
         self.preview = None
         self.coverage.setValue(0)
 
@@ -294,6 +308,8 @@ class ProgressiveEnrichmentDialog(QDialog):
             )
 
             result = self.preview
+
+            self.acquisition_button.setEnabled(True)
 
             ratio = (
                 result.historical_candidates
@@ -326,3 +342,20 @@ class ProgressiveEnrichmentDialog(QDialog):
 
             self.summary.setText(str(exc))
             self.coverage.setFormat("Invalid plan")
+
+
+    def open_acquisition_intelligence(self, *_):
+
+        if self.preview is None:
+            return
+
+        from .acquisition_intelligence_ui import (
+            AcquisitionIntelligenceDialog,
+        )
+
+        dialog = AcquisitionIntelligenceDialog(
+            self.preview,
+            self,
+        )
+
+        dialog.exec()
