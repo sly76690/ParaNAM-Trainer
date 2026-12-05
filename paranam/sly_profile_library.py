@@ -206,7 +206,7 @@ class ProfileCard(QFrame):
 
 class ProfileLibraryDialog(QDialog):
 
-    def __init__(self, parent=None, *, store=None):
+    def __init__(self, parent=None, *, store=None, intention=None):
 
         super().__init__(parent)
 
@@ -217,6 +217,12 @@ class ProfileLibraryDialog(QDialog):
 
         self.profiles = []
 
+        if intention not in (None, "nam", "pnam", "link"):
+            raise ValueError("Invalid creation intention")
+
+        self.intention = intention
+        self.selected_profile = None
+
         self.setWindowTitle("SLY Profile Library")
         self.resize(820, 620)
 
@@ -226,7 +232,20 @@ class ProfileLibraryDialog(QDialog):
 
         heading = QHBoxLayout()
 
-        title = QLabel("Profile Library")
+        title = QLabel(
+            "Select hardware profile"
+            if self.intention == "link"
+            else "Select your equipment"
+            if self.intention
+            else "Profile Library"
+        )
+
+        if self.intention:
+            self.setWindowTitle(
+                "Link hardware profile"
+                if self.intention == "link"
+                else "Create a " + self.intention.upper()
+            )
 
         title.setStyleSheet(
             "font-size: 28px;"
@@ -242,6 +261,33 @@ class ProfileLibraryDialog(QDialog):
         heading.addWidget(refresh)
 
         layout.addLayout(heading)
+
+        if self.intention:
+
+            context = QLabel(
+                "MY EQUIPMENT / HARDWARE PROFILE"
+                if self.intention == "link"
+                else "CREATE A " + self.intention.upper()
+                + " / EQUIPMENT"
+            )
+
+            context.setStyleSheet(
+                "color: #BBD972; font-size: 11px;"
+                "background: transparent;"
+            )
+
+            layout.addWidget(context)
+
+            description = QLabel(
+                "Select a profile for your physical equipment."
+                if self.intention == "link"
+                else "Choose the equipment you want to model."
+            )
+
+            description.setWordWrap(True)
+            description.setStyleSheet("color: #939BA7;")
+
+            layout.addWidget(description)
 
         self.search = QLineEdit()
 
@@ -286,16 +332,49 @@ class ProfileLibraryDialog(QDialog):
 
         footer.addWidget(self.status, 1)
 
-        close = QPushButton("Close")
+        close = QPushButton(
+            "Cancel" if self.intention else "Close"
+        )
         close.clicked.connect(self.reject)
 
         footer.addWidget(close)
+
+        self.continue_button = QPushButton(
+            "Select profile" if self.intention == "link"
+            else "Continue  →"
+        )
+
+        self.continue_button.setStyleSheet(
+            "QPushButton {"
+            "background: #BBD972;"
+            "color: #101216;"
+            "border-radius: 8px;"
+            "padding: 10px 20px;"
+            "font-weight: 600;"
+            "}"
+            "QPushButton:disabled {"
+            "background: #293329;"
+            "color: #687560;"
+            "}"
+        )
+
+        self.continue_button.setEnabled(False)
+        self.continue_button.setVisible(bool(self.intention))
+
+        self.continue_button.clicked.connect(
+            self.accept_selection
+        )
+
+        footer.addWidget(self.continue_button)
 
         layout.addLayout(footer)
 
         self.reload()
 
     def reload(self):
+
+        self.selected_profile = None
+        self.continue_button.setEnabled(False)
 
         try:
 
@@ -381,8 +460,22 @@ class ProfileLibraryDialog(QDialog):
                 card = ProfileCard(profile)
 
                 card.activated.connect(
-                    lambda p=profile: self.edit_profile(p)
+                    lambda p=profile: self.activate_profile(p)
                 )
+
+                if (
+                    self.selected_profile is not None
+                    and self.selected_profile["profile_id"]
+                    == profile["profile_id"]
+                ):
+
+                    card.setStyleSheet(
+                        card.styleSheet()
+                        + "QFrame#profileCard {"
+                        + "background: #293329;"
+                        + "border: 1px solid #839C53;"
+                        + "}"
+                    )
 
                 self.rows.addWidget(card)
 
@@ -397,6 +490,41 @@ class ProfileLibraryDialog(QDialog):
             self.rows.addWidget(message)
 
         self.rows.addStretch(1)
+
+    def activate_profile(self, profile):
+
+        if not self.intention:
+            self.edit_profile(profile)
+            return
+
+        self.selected_profile = deepcopy(profile)
+        self.continue_button.setEnabled(True)
+
+        self.render_profiles()
+
+    def accept_selection(self):
+
+        if not self.intention or self.selected_profile is None:
+            return
+
+        try:
+
+            self.selected_profile = self.store.load(
+                self.selected_profile["profile_id"],
+                self.selected_profile["revision"],
+            )
+
+        except (OSError, ValueError, KeyError, TypeError) as error:
+
+            QMessageBox.warning(
+                self,
+                "Profile unavailable",
+                str(error),
+            )
+
+            return
+
+        self.accept()
 
     def edit_profile(self, profile):
 
