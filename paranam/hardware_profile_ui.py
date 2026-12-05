@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QCheckBox,
+    QInputDialog,
     QMessageBox,
     QDialogButtonBox,
     QWidget,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from .hardware_registry import (
     validate_profile,
+    register_position,
     physical_axis,
     acquisition_axis,
 )
@@ -118,6 +120,16 @@ class HardwareProfileDialog(QDialog):
 
         actions.addWidget(self.confirm_all)
         actions.addWidget(self.reset)
+
+        self.add_position_button = QPushButton(
+            "Add Physical Position"
+        )
+
+        actions.addWidget(self.add_position_button)
+
+        self.add_position_button.clicked.connect(
+            self.add_physical_position
+        )
 
         layout.addLayout(actions)
 
@@ -371,6 +383,66 @@ class HardwareProfileDialog(QDialog):
         )
 
         self.refresh()
+
+    def add_physical_position(self):
+
+        name = self.parameter.currentText()
+
+        value, accepted = QInputDialog.getDouble(
+            self,
+            "Physical Position",
+            f"Position to qualify for {name}:",
+            0.0,
+            -10000.0,
+            10000.0,
+            4,
+        )
+
+        if not accepted:
+            return
+
+        choices = [
+            "Confirmed — physically available",
+            "Unavailable — physically impossible",
+            "Unverified — requires inspection",
+        ]
+
+        selection, accepted = QInputDialog.getItem(
+            self,
+            "Physical Qualification",
+            f"Status of {name} = {value:g}:",
+            choices,
+            2,
+            False,
+        )
+
+        if not accepted:
+            return
+
+        status = {
+            choices[0]: "confirmed",
+            choices[1]: "unavailable",
+            choices[2]: "unverified",
+        }[selection]
+
+        try:
+
+            self.profile = register_position(
+                self.profile,
+                name,
+                value,
+                status,
+            )
+
+            self.refresh()
+
+        except (ValueError, TypeError) as error:
+
+            QMessageBox.warning(
+                self,
+                "Physical Position",
+                str(error),
+            )
 
     def reset_parameter(self):
 

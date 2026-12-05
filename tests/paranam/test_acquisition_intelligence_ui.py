@@ -111,7 +111,9 @@ def test_reset_weights(planner):
 
 def test_exhaustive_strategy(planner):
 
-    planner.strategy.setCurrentIndex(1)
+    planner.strategy.setCurrentIndex(
+        planner.strategy.findData("exhaustive")
+    )
 
     assert not planner.budget.isEnabled()
 

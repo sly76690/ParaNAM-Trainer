@@ -168,3 +168,87 @@ def validate_coordinates(
         )
         for name, value in coordinates.items()
     }
+
+
+def register_position(profile, name, value, status="unverified"):
+    """Extend a hardware reference without modifying its source."""
+
+    from copy import deepcopy
+
+    if status not in (
+        "confirmed",
+        "unavailable",
+        "unverified",
+    ):
+        raise ValueError("Invalid physical position status")
+
+    value = numeric(value)
+
+    result = deepcopy(profile)
+
+    if name not in result["parameters"]:
+        raise ValueError("Unknown hardware parameter")
+
+    parameter = result["parameters"][name]
+
+    positions = {
+        numeric(v) for v in parameter["physical_values"]
+    }
+
+    confirmed = {
+        numeric(v) for v in parameter["confirmed_values"]
+    }
+
+    excluded = {
+        numeric(v) for v in parameter["excluded_values"]
+    }
+
+    for position in positions:
+
+        if math.isclose(
+            value,
+            position,
+            rel_tol=0,
+            abs_tol=1e-6,
+        ):
+            value = position
+            break
+
+    if (
+        status == "unavailable"
+        and value == numeric(parameter["reference_value"])
+    ):
+        raise ValueError(
+            "The reference position cannot be marked unavailable"
+        )
+
+    positions.add(value)
+    confirmed.discard(value)
+    excluded.discard(value)
+
+    if status == "confirmed":
+        confirmed.add(value)
+
+    elif status == "unavailable":
+        excluded.add(value)
+
+    parameter["physical_values"] = sorted(positions)
+    parameter["confirmed_values"] = sorted(confirmed)
+    parameter["excluded_values"] = sorted(excluded)
+
+    parameter["verification"] = (
+        "verified"
+        if confirmed | excluded == positions
+        else "partial"
+    )
+
+    result["verification"] = (
+        "verified"
+        if all(
+            item.get("verification") == "verified"
+            for item in result["parameters"].values()
+        )
+        else "provisional"
+    )
+
+    return validate_profile(result)

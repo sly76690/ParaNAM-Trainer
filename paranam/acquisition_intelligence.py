@@ -14,6 +14,7 @@ from .hardware_registry import validate_profile
 from .hardware_acquisition_policy import (
     preferred_positions,
     contains,
+    assess_position,
 )
 
 
@@ -203,6 +204,20 @@ def plan_acquisitions(
 
         except ValueError:
             continue
+
+        if hardware_profile is not None:
+
+            incompatible = any(
+                not assess_position(
+                    hardware_profile, name, value
+                ).allowed
+                for name, value in valid.items()
+                if isinstance(value, Real)
+                and not isinstance(value, bool)
+            )
+
+            if incompatible:
+                continue
 
         eligible[key(valid)] = valid
 
