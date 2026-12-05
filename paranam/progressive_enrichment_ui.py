@@ -168,6 +168,16 @@ class ProgressiveEnrichmentDialog(QDialog):
 
         layout.addWidget(self.acquisition_button)
 
+        self.sessions_button = QPushButton(
+            "Acquisition Sessions"
+        )
+
+        self.sessions_button.clicked.connect(
+            self.open_acquisition_sessions
+        )
+
+        layout.addWidget(self.sessions_button)
+
         self.notice = QLabel(
             "Planning only. Candidates require "
             "integrity, provenance and calibration review."
@@ -355,6 +365,20 @@ class ProgressiveEnrichmentDialog(QDialog):
 
         dialog = AcquisitionIntelligenceDialog(
             self.preview,
+            self,
+            source_project=self.source_project,
+        )
+
+        dialog.exec()
+
+
+    def open_acquisition_sessions(self, *_):
+
+        from .acquisition_session_manager_ui import (
+            AcquisitionSessionManagerDialog,
+        )
+
+        dialog = AcquisitionSessionManagerDialog(
             self,
             source_project=self.source_project,
         )
