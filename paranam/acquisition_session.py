@@ -5,6 +5,7 @@ from copy import deepcopy
 
 from .acquisition_intelligence import plan_acquisitions
 from .capture_manager import key
+from .rig_context_registry import payload_hash
 
 
 @dataclass
@@ -16,6 +17,7 @@ class SessionPlan:
     remaining_after_session: int = 0
     existing_train: int = 0
     existing_validation: int = 0
+    planning_metadata: dict = field(default_factory=dict)
 
     @property
     def planned_count(self):
@@ -24,7 +26,12 @@ class SessionPlan:
 
     def to_dict(self):
 
-        return asdict(self)
+        result = asdict(self)
+
+        if not result["planning_metadata"]:
+            result.pop("planning_metadata")
+
+        return result
 
 
 def plan_session(
@@ -37,6 +44,9 @@ def plan_session(
     reserved=(),
     weights=None,
     max_grid=50000,
+    hardware_profile=None,
+    preference_strength=0.0,
+    validation_preference_strength=0.0,
 ):
 
     for name, value in (
@@ -81,6 +91,8 @@ def plan_session(
         reserved=reserved,
         weights=weights,
         max_grid=max_grid,
+        hardware_profile=hardware_profile,
+        preference_strength=validation_preference_strength,
     )
 
     new_validation = validation_plan.proposals
@@ -94,7 +106,32 @@ def plan_session(
         reserved=reserved + new_validation,
         weights=weights,
         max_grid=max_grid,
+        hardware_profile=hardware_profile,
+        preference_strength=preference_strength,
     )
+
+    metadata = {}
+
+    if hardware_profile is not None:
+
+        metadata = {
+            "algorithm": "geometric-maximin-advisory-v1",
+            "policy": "human-in-control",
+            "hardware_profile": {
+                "profile_id": hardware_profile["profile_id"],
+                "revision": hardware_profile["revision"],
+                "sha256": payload_hash(hardware_profile),
+                "snapshot": deepcopy(hardware_profile),
+            },
+            "preference_strength": float(
+                preference_strength
+            ),
+            "validation_preference_strength": float(
+                validation_preference_strength
+            ),
+            "weights": deepcopy(weights or {}),
+            "preferences_are_restrictive": False,
+        }
 
     return SessionPlan(
         train=training_plan.proposals,
@@ -105,4 +142,5 @@ def plan_session(
         ),
         existing_train=len(train_keys),
         existing_validation=len(validation_keys),
+        planning_metadata=metadata,
     )

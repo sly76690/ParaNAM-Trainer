@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QComboBox,
     QDoubleSpinBox,
+    QCheckBox,
     QMessageBox,
     QDialogButtonBox,
     QWidget,
@@ -20,6 +21,12 @@ from .hardware_registry import (
     validate_profile,
     physical_axis,
     acquisition_axis,
+)
+
+
+from .hardware_acquisition_policy import (
+    available_positions,
+    preferred_positions,
 )
 
 
@@ -114,6 +121,17 @@ class HardwareProfileDialog(QDialog):
 
         layout.addLayout(actions)
 
+        self.priority_enabled = QCheckBox(
+            "Enable acquisition preferences"
+        )
+
+        self.priority_enabled.setToolTip(
+            "Optional guidance only. "
+            "No physically available position is restricted."
+        )
+
+        layout.addWidget(self.priority_enabled)
+
         ranges = QHBoxLayout()
 
         self.minimum = QDoubleSpinBox()
@@ -125,9 +143,9 @@ class HardwareProfileDialog(QDialog):
             widget.setRange(-10000, 10000)
             widget.setSingleStep(0.5)
 
-        ranges.addWidget(QLabel("Acquisition minimum"))
+        ranges.addWidget(QLabel("Preferred minimum"))
         ranges.addWidget(self.minimum)
-        ranges.addWidget(QLabel("Acquisition maximum"))
+        ranges.addWidget(QLabel("Preferred maximum"))
         ranges.addWidget(self.maximum)
 
         layout.addLayout(ranges)
@@ -147,6 +165,10 @@ class HardwareProfileDialog(QDialog):
 
         self.parameter.currentTextChanged.connect(
             self.refresh
+        )
+
+        self.priority_enabled.toggled.connect(
+            self.update_priority
         )
 
         self.minimum.valueChanged.connect(
@@ -226,6 +248,15 @@ class HardwareProfileDialog(QDialog):
                 button, index // 8, index % 8
             )
 
+        enabled = parameter.get("priority_enabled", True)
+
+        self.priority_enabled.blockSignals(True)
+        self.priority_enabled.setChecked(enabled)
+        self.priority_enabled.blockSignals(False)
+
+        self.minimum.setEnabled(enabled)
+        self.maximum.setEnabled(enabled)
+
         self.minimum.blockSignals(True)
         self.maximum.blockSignals(True)
 
@@ -267,6 +298,15 @@ class HardwareProfileDialog(QDialog):
 
         self.refresh()
 
+    def update_priority(self, enabled):
+
+        self.current()["priority_enabled"] = bool(enabled)
+
+        self.minimum.setEnabled(enabled)
+        self.maximum.setEnabled(enabled)
+
+        self.update_summary()
+
     def update_range(self, *_):
 
         parameter = self.current()
@@ -282,16 +322,29 @@ class HardwareProfileDialog(QDialog):
 
         try:
 
-            axis = acquisition_axis(parameter)
+            available = available_positions(parameter)
+            confirmed = physical_axis(parameter)
+            preferred = preferred_positions(parameter)
 
             values = " · ".join(
-                f"{value:g}" for value in axis
+                f"{value:g}" for value in available
             )
 
+            enabled = parameter.get("priority_enabled", True)
+
             self.summary.setText(
-                f"Confirmed acquisition positions: {len(axis)}"
+                f"Available documented positions: {len(available)}"
+                + f" | Physically confirmed: {len(confirmed)}"
                 + "\n"
-                + (values or "None")
+                + values
+                + "\n"
+                + (
+                    f"Preferred positions: {len(preferred)}"
+                    if enabled
+                    else "Preferences disabled: full physical domain"
+                )
+                + "\n"
+                + "All non-excluded positions remain selectable."
             )
 
         except ValueError as error:

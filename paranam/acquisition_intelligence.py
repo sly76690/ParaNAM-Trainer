@@ -10,6 +10,11 @@ from .capture_manager import (
     key,
 )
 from .progressive_workflow import parameter_axis
+from .hardware_registry import validate_profile
+from .hardware_acquisition_policy import (
+    preferred_positions,
+    contains,
+)
 
 
 @dataclass
@@ -55,6 +60,36 @@ def normalized_distance(a, b, axes, weights=None):
     return distance
 
 
+def preference_score(point, profile):
+
+    if profile is None:
+        return 0.0
+
+    scores = []
+
+    for name, value in point.items():
+
+        parameter = profile["parameters"].get(name)
+
+        if parameter is None:
+            continue
+
+        if not parameter.get("priority_enabled", True):
+            continue
+
+        if isinstance(value, bool) or not isinstance(value, Real):
+            continue
+
+        scores.append(
+            float(contains(
+                preferred_positions(parameter),
+                value,
+            ))
+        )
+
+    return sum(scores) / len(scores) if scores else 0.0
+
+
 def plan_acquisitions(
     project,
     covered,
@@ -63,6 +98,8 @@ def plan_acquisitions(
     reserved=(),
     weights=None,
     max_grid=50000,
+    hardware_profile=None,
+    preference_strength=0.0,
 ):
 
     if (
@@ -83,6 +120,17 @@ def plan_acquisitions(
         not values for values in axes.values()
     ):
         raise ValueError("Empty acquisition grid")
+
+    if (
+        isinstance(preference_strength, bool)
+        or not isinstance(preference_strength, Real)
+        or not isfinite(preference_strength)
+        or not 0 <= preference_strength <= 1
+    ):
+        raise ValueError("Invalid preference strength")
+
+    if hardware_profile is not None:
+        validate_profile(hardware_profile)
 
     weights = dict(weights or {})
 
@@ -171,6 +219,27 @@ def plan_acquisitions(
 
     initial_missing = len(missing)
 
+    preferences = {
+        identity: (
+            preference_score(point, hardware_profile)
+            if preference_strength
+            else 0.0
+        )
+        for identity, point in missing.items()
+    }
+
+    def recommendation_score(identity):
+
+        preference = (
+            preference_strength
+            * preferences[identity]
+        )
+
+        return (
+            distances[identity] * (1.0 + preference),
+            preference,
+        )
+
     proposals = []
 
     distances = {
@@ -190,7 +259,7 @@ def plan_acquisitions(
 
         selected = max(
             missing,
-            key=lambda identity: distances[identity],
+            key=recommendation_score,
         )
 
         point = missing.pop(selected)

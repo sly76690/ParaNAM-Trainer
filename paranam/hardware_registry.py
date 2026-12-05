@@ -81,6 +81,9 @@ def validate_profile(profile):
 
     for name, parameter in profile["parameters"].items():
 
+        if type(parameter.get("priority_enabled", True)) is not bool:
+            raise ValueError(f"{name}: invalid priority flag")
+
         axis = physical_axis(
             parameter, confirmed_only=False
         )

@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 from .hardware_profile_ui import HardwareProfileDialog
+from .hardware_profile_store import HardwareProfileStore
 
 from .hardware_registry import (
     triaxis_v1,
@@ -124,12 +125,64 @@ class RigHardwareEditor(QWidget):
                     "Associate a hardware profile first."
                 )
 
+            store = HardwareProfileStore()
+
+            latest = store.latest(profile["profile_id"])
+
+            if latest is not None:
+
+                if latest != profile:
+
+                    answer = QMessageBox.question(
+                        self,
+                        "Newer Hardware Profile",
+                        "The central registry contains a different "
+                        "profile revision. Open the latest saved "
+                        "revision instead?",
+                    )
+
+                    if answer != QMessageBox.StandardButton.Yes:
+                        return
+
+                    profile = latest
+
+            elif profile != triaxis_v1():
+
+                raise ValueError(
+                    "Unregistered profile history. "
+                    "Associate the original profile first."
+                )
+
             dialog = HardwareProfileDialog(profile, self)
 
             if dialog.exec() == QDialog.DialogCode.Accepted:
 
-                device["parameter_profile"] = deepcopy(
-                    dialog.profile
+                if latest is None:
+                    store.register(profile)
+
+                saved_path = store.register(dialog.profile)
+
+                saved = store.load(
+                    dialog.profile["profile_id"],
+                    dialog.profile["revision"],
+                )
+
+                if saved != dialog.profile:
+                    raise ValueError(
+                        "Saved profile verification failed."
+                    )
+
+                device["parameter_profile"] = deepcopy(saved)
+
+                QMessageBox.information(
+                    self,
+                    "Hardware Profile Saved",
+                    "Profile saved permanently."
+                    + chr(10)
+                    + "Revision: "
+                    + str(saved["revision"])
+                    + chr(10)
+                    + str(saved_path),
                 )
 
                 item.setData(
@@ -217,7 +270,7 @@ class RigHardwareEditor(QWidget):
                 answer = QMessageBox.question(
                     self,
                     "Associate Hardware Profile",
-                    "Associate the provisional TriAxis V1 profile?"
+                    "Associate the latest available TriAxis V1 profile?"
                     "\\nUnconfirmed positions require physical review."
                     "\\nExisting captures will not be modified.",
                 )
@@ -225,7 +278,18 @@ class RigHardwareEditor(QWidget):
                 if answer != QMessageBox.StandardButton.Yes:
                     return
 
-                device["parameter_profile"] = triaxis_v1()
+                default = triaxis_v1()
+
+                store = HardwareProfileStore()
+
+                latest = store.latest(
+                    default["profile_id"]
+                )
+
+                device["parameter_profile"] = (
+                    latest if latest is not None
+                    else default
+                )
 
             item.setData(
                 Qt.ItemDataRole.UserRole,
@@ -318,7 +382,7 @@ class RigHardwareEditor(QWidget):
                 "Documented values",
                 "Confirmed values",
                 "Excluded",
-                "Useful range",
+                "Preferred range",
                 "Reference",
             ]
 
@@ -356,9 +420,13 @@ class RigHardwareEditor(QWidget):
                         parameter["excluded_values"]
                     ),
                     (
-                        f'{parameter["acquisition_min"]:g}'
-                        " - "
-                        f'{parameter["acquisition_max"]:g}'
+                        (
+                            f'{parameter["acquisition_min"]:g}'
+                            " - "
+                            f'{parameter["acquisition_max"]:g}'
+                        )
+                        if parameter.get("priority_enabled", True)
+                        else "No preference"
                     ),
                     f'{parameter["reference_value"]:g}',
                 ]
