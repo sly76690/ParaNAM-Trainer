@@ -2,6 +2,15 @@
 
 from copy import deepcopy
 
+from .hardware_profile_ui import HardwareProfileDialog
+
+from .hardware_registry import (
+    triaxis_v1,
+    validate_profile,
+    physical_axis,
+    acquisition_axis,
+)
+
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -11,6 +20,10 @@ from PySide6.QtWidgets import (
     QPushButton,
     QHeaderView,
     QAbstractItemView,
+    QDialog,
+    QLabel,
+    QMessageBox,
+    QInputDialog,
 )
 
 
@@ -55,10 +68,28 @@ class RigHardwareEditor(QWidget):
 
         self.add_button = QPushButton("Add Hardware")
         self.remove_button = QPushButton("Remove Selected")
+        self.profile_button = QPushButton("Hardware Profile")
+        self.parameters_button = QPushButton("View Parameters")
+        self.edit_profile_button = QPushButton("Edit Parameters")
 
         actions.addWidget(self.add_button)
         actions.addWidget(self.remove_button)
+        actions.addWidget(self.profile_button)
+        actions.addWidget(self.parameters_button)
+        actions.addWidget(self.edit_profile_button)
+
+        self.edit_profile_button.clicked.connect(
+            self.edit_hardware_profile
+        )
         actions.addStretch()
+
+        self.profile_button.clicked.connect(
+            self.select_hardware_profile
+        )
+
+        self.parameters_button.clicked.connect(
+            self.view_hardware_parameters
+        )
 
         layout.addLayout(actions)
 
@@ -69,6 +100,298 @@ class RigHardwareEditor(QWidget):
         self.remove_button.clicked.connect(
             self.remove_selected
         )
+
+
+    def edit_hardware_profile(self):
+
+        from PySide6.QtCore import Qt
+
+        try:
+
+            row = self.selected_hardware_row()
+
+            item = self.table.item(row, 0)
+
+            device = deepcopy(
+                item.data(Qt.ItemDataRole.UserRole) or {}
+            )
+
+            profile = device.get("parameter_profile")
+
+            if not profile:
+
+                raise ValueError(
+                    "Associate a hardware profile first."
+                )
+
+            dialog = HardwareProfileDialog(profile, self)
+
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+
+                device["parameter_profile"] = deepcopy(
+                    dialog.profile
+                )
+
+                item.setData(
+                    Qt.ItemDataRole.UserRole,
+                    device,
+                )
+
+                self.update_profile_display(row, device)
+
+        except Exception as error:
+
+            QMessageBox.warning(
+                self, "Hardware Profile Editor", str(error)
+            )
+
+    def selected_hardware_row(self):
+
+        rows = self.table.selectionModel().selectedRows()
+
+        if len(rows) != 1:
+
+            raise ValueError(
+                "Select exactly one hardware device."
+            )
+
+        return rows[0].row()
+
+
+    def select_hardware_profile(self):
+
+        from PySide6.QtCore import Qt
+
+        try:
+
+            row = self.selected_hardware_row()
+
+            item = self.table.item(row, 0)
+
+            device = deepcopy(
+                item.data(Qt.ItemDataRole.UserRole) or {}
+            )
+
+            choices = [
+                "Mesa Boogie TriAxis V1",
+                "Remove profile association",
+            ]
+
+            selection, accepted = QInputDialog.getItem(
+                self,
+                "Hardware Profile",
+                "Select the physical hardware reference:",
+                choices,
+                0,
+                False,
+            )
+
+            if not accepted:
+                return
+
+            if selection == choices[1]:
+
+                device.pop("parameter_profile", None)
+
+            else:
+
+                model = self.table.item(row, 1).text()
+                firmware = self.table.item(row, 4).text()
+
+                if "triaxis" not in model.lower():
+
+                    raise ValueError(
+                        "This profile requires a TriAxis device."
+                    )
+
+                normalized = firmware.strip().lower()
+
+                if normalized not in (
+                    "", "v1", "1", "1.0", "v1.0"
+                ):
+
+                    raise ValueError(
+                        "The selected firmware is not V1."
+                    )
+
+                answer = QMessageBox.question(
+                    self,
+                    "Associate Hardware Profile",
+                    "Associate the provisional TriAxis V1 profile?"
+                    "\\nUnconfirmed positions require physical review."
+                    "\\nExisting captures will not be modified.",
+                )
+
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+
+                device["parameter_profile"] = triaxis_v1()
+
+            item.setData(
+                Qt.ItemDataRole.UserRole,
+                device,
+            )
+
+            self.update_profile_display(row, device)
+
+        except Exception as error:
+
+            QMessageBox.warning(
+                self, "Hardware Profile", str(error)
+            )
+
+
+    def update_profile_display(self, row, device):
+
+        item = self.table.item(row, 0)
+
+        profile = device.get("parameter_profile")
+
+        if profile:
+
+            item.setToolTip(
+                profile["profile_id"]
+                + " | Revision "
+                + str(profile["revision"])
+                + " | "
+                + profile["verification"]
+            )
+
+        else:
+
+            item.setToolTip("No hardware profile associated")
+
+
+    def view_hardware_parameters(self):
+
+        from PySide6.QtCore import Qt
+
+        try:
+
+            row = self.selected_hardware_row()
+
+            device = self.table.item(row, 0).data(
+                Qt.ItemDataRole.UserRole
+            ) or {}
+
+            profile = device.get("parameter_profile")
+
+            if not profile:
+
+                raise ValueError(
+                    "Associate a hardware profile first."
+                )
+
+            validate_profile(profile)
+
+            dialog = QDialog(self)
+
+            dialog.setWindowTitle(
+                "Hardware Parameter Reference"
+            )
+
+            dialog.resize(1050, 480)
+
+            layout = QVBoxLayout(dialog)
+
+            heading = QLabel(
+                profile["manufacturer"] + " "
+                + profile["model"] + " | "
+                + profile["firmware"] + " | Revision "
+                + str(profile["revision"])
+            )
+
+            layout.addWidget(heading)
+
+            description = QLabel(
+                "Documented positions are provisional. "
+                "Confirmed positions are safe candidates "
+                "for physical acquisition planning."
+            )
+
+            description.setWordWrap(True)
+
+            layout.addWidget(description)
+
+            columns = [
+                "Parameter",
+                "Documented values",
+                "Confirmed values",
+                "Excluded",
+                "Useful range",
+                "Reference",
+            ]
+
+            table = QTableWidget(
+                len(profile["parameters"]),
+                len(columns),
+            )
+
+            table.setHorizontalHeaderLabels(columns)
+
+            table.setEditTriggers(
+                QAbstractItemView.EditTrigger.NoEditTriggers
+            )
+
+            def format_values(values):
+
+                return " · ".join(
+                    f"{float(v):g}" for v in values
+                )
+
+            for index, (name, parameter) in enumerate(
+                profile["parameters"].items()
+            ):
+
+                values = [
+                    name,
+                    format_values(
+                        physical_axis(
+                            parameter,
+                            confirmed_only=False,
+                        )
+                    ),
+                    format_values(physical_axis(parameter)),
+                    format_values(
+                        parameter["excluded_values"]
+                    ),
+                    (
+                        f'{parameter["acquisition_min"]:g}'
+                        " - "
+                        f'{parameter["acquisition_max"]:g}'
+                    ),
+                    f'{parameter["reference_value"]:g}',
+                ]
+
+                for column, value in enumerate(values):
+
+                    table.setItem(
+                        index,
+                        column,
+                        QTableWidgetItem(value),
+                    )
+
+            table.horizontalHeader().setSectionResizeMode(
+                QHeaderView.ResizeMode.ResizeToContents
+            )
+
+            layout.addWidget(table)
+
+            close = QPushButton("Close")
+
+            close.clicked.connect(dialog.accept)
+
+            layout.addWidget(close)
+
+            dialog.exec()
+
+        except Exception as error:
+
+            QMessageBox.warning(
+                self,
+                "Hardware Parameters",
+                str(error),
+            )
 
     def add_hardware(self, hardware=None):
 
@@ -93,6 +416,8 @@ class RigHardwareEditor(QWidget):
                 )
 
             self.table.setItem(row, column, item)
+
+        self.update_profile_display(row, hardware)
 
     def set_hardware(self, hardware):
 
