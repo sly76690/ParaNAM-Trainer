@@ -42,7 +42,7 @@ CONNECTORS = (
 
 class ConnectionEditorDialog(QDialog):
 
-    def __init__(self, parent=None, *, port=None, equipment_name=""):
+    def __init__(self, parent=None, *, port=None, equipment_name="", direction=None):
 
         super().__init__(parent)
 
@@ -257,6 +257,60 @@ class ConnectionEditorDialog(QDialog):
                 color: #687560;
             }
         """)
+
+        if direction is not None:
+
+            if direction not in ("input", "output"):
+                raise ValueError("Invalid port context.")
+
+            if port is not None:
+                raise ValueError(
+                    "A fixed direction is only supported for new ports."
+                )
+
+            index = self.direction.findData(direction)
+
+            if index < 0:
+                raise ValueError("Port direction unavailable.")
+
+            self.direction.setCurrentIndex(index)
+            self.direction.setEnabled(False)
+
+            self.direction.setToolTip(
+                "Direction defined by My Studio."
+            )
+
+            context_title = f"Add {direction} port"
+
+            self.setWindowTitle(
+                "SLY — " + context_title
+            )
+
+            for label in self.findChildren(QLabel):
+
+                if label.text() == "Add port":
+                    label.setText(context_title)
+
+                elif label.text() == "Direction":
+                    label.setText(
+                        "Direction (defined by My Studio)"
+                    )
+
+                elif label.text() == "MY EQUIPMENT / PHYSICAL PORTS":
+                    label.setText(
+                        "MY STUDIO / PHYSICAL "
+                        + direction.upper()
+                    )
+
+            self.name.setPlaceholderText(
+                "e.g. Line Out 3"
+                if direction == "output"
+                else "e.g. Line In 2"
+            )
+
+            self.save_button.setText(
+                f"Add {direction}"
+            )
 
         self.update_validation()
         self.name.setFocus()

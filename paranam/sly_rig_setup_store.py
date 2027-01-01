@@ -79,6 +79,33 @@ class RigSetupStore:
 
         resolve_equipment(setup, self.hardware_store)
 
+        if setup.get("structured_signal_chain") is not None:
+
+            from .sly_rig_setup import resolve_structured_chain
+            from .sly_hardware_inventory_store import HardwareInventoryStore
+
+            inventory = HardwareInventoryStore(
+                hardware_store=self.hardware_store
+            )
+
+            resolve_structured_chain(setup, inventory)
+
+        if setup.get("studio_ref") is not None:
+
+            from .sly_studio_store import StudioStore
+            from .sly_rig_studio_binding import resolve_rig_studio
+            from .sly_hardware_inventory_store import HardwareInventoryStore
+
+            studio_store = StudioStore(
+                inventory=HardwareInventoryStore(
+                    hardware_store=self.hardware_store
+                )
+            )
+
+            resolve_rig_studio(setup, studio_store)
+
+
+
         return setup
 
     def revisions(self, identity):
@@ -116,6 +143,33 @@ class RigSetupStore:
         setup = validate_setup(deepcopy(setup))
 
         resolve_equipment(setup, self.hardware_store)
+
+        if setup.get("structured_signal_chain") is not None:
+
+            from .sly_rig_setup import resolve_structured_chain
+            from .sly_hardware_inventory_store import HardwareInventoryStore
+
+            inventory = HardwareInventoryStore(
+                hardware_store=self.hardware_store
+            )
+
+            resolve_structured_chain(setup, inventory)
+
+        if setup.get("studio_ref") is not None:
+
+            from .sly_studio_store import StudioStore
+            from .sly_rig_studio_binding import resolve_rig_studio
+            from .sly_hardware_inventory_store import HardwareInventoryStore
+
+            studio_store = StudioStore(
+                inventory=HardwareInventoryStore(
+                    hardware_store=self.hardware_store
+                )
+            )
+
+            resolve_rig_studio(setup, studio_store)
+
+
 
         identity = setup["setup_id"]
         revision = setup["revision"]

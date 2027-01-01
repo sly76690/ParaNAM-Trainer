@@ -335,7 +335,17 @@ def main():
         window.setWindowIcon(window_icon)
         window.show()
         splash.finish(window)
-        result = app.exec()
+        from .storage_connection import install_storage_controller
+
+        storage_controller = install_storage_controller(app)
+
+        try:
+            result = app.exec()
+        finally:
+            storage_controller.shutdown()
+
+            if storage_controller.worker is not None:
+                storage_controller.worker.wait()
         if window._pending_update:
             from .update_install import launch_pending_update
 

@@ -159,6 +159,7 @@ class HardwareInventoryDialog(QDialog):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setMinimumHeight(190)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         content = QWidget()
@@ -169,11 +170,11 @@ class HardwareInventoryDialog(QDialog):
         )
 
         self.rows = QVBoxLayout(content)
-        self.rows.setContentsMargins(0, 0, 5, 0)
-        self.rows.setSpacing(10)
+        self.rows.setContentsMargins(0, 6, 8, 8)
+        self.rows.setSpacing(12)
 
         scroll.setWidget(content)
-        root.addWidget(scroll, 1)
+        root.addWidget(scroll, 2)
 
         self.details = QFrame()
         self.details.setObjectName("equipmentDetails")
@@ -217,7 +218,7 @@ class HardwareInventoryDialog(QDialog):
         self.ports_scroll = QScrollArea()
         self.ports_scroll.setWidgetResizable(True)
         self.ports_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.ports_scroll.setMinimumHeight(220)
+        self.ports_scroll.setMinimumHeight(120)
         self.ports_scroll.setMaximumHeight(380)
 
         ports_content = QWidget()
@@ -245,7 +246,7 @@ class HardwareInventoryDialog(QDialog):
         self.tabs.addTab(self.profile, "Profile")
 
         details_layout.addWidget(self.tabs)
-        root.addWidget(self.details)
+        root.addWidget(self.details, 3)
 
         footer = QHBoxLayout()
 

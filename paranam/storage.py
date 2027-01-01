@@ -104,6 +104,9 @@ class Profile:
     paths: dict = field(default_factory=dict)
     mounts: list = field(default_factory=list)
     alternatives: dict = field(default_factory=dict)
+    network_url: str = ""
+    auto_reconnect: bool = False
+    reconnect_timeout: int = 60
 
     def configured_path(self, role):
         base = Path(self.root) if self.root else default_root()

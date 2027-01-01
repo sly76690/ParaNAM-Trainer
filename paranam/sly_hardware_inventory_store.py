@@ -95,9 +95,18 @@ def validate_device_transition(previous, current):
 
 class HardwareInventoryStore:
 
-    def __init__(self, root=None):
+    def __init__(self, root=None, *, hardware_store=None):
 
-        self.hardware_store = HardwareProfileStore(root)
+        if root is not None and hardware_store is not None:
+            raise ValueError(
+                "Specify root or hardware store, not both"
+            )
+
+        self.hardware_store = (
+            hardware_store
+            if hardware_store is not None
+            else HardwareProfileStore(root)
+        )
         self.storage_profile = self.hardware_store.storage_profile
 
         self.root = (

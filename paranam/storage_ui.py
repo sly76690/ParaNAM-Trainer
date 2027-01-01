@@ -7,6 +7,8 @@ from threading import Event
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
     QComboBox,
+    QCheckBox,
+    QSpinBox,
     QDialog,
     QFileDialog,
     QFormLayout,
@@ -29,6 +31,8 @@ from PySide6.QtWidgets import (
 
 from . import storage, storage_relocation as relocation
 from .sly_library import CaptureLibrary
+from . import storage_network
+from dataclasses import replace
 
 
 class Worker(QThread):
@@ -73,6 +77,54 @@ class StorageDialog(QDialog):
         self.kind = QComboBox()
         self.kind.addItems(["Local", "External", "Network", "Hybrid"])
         fields.addRow("Storage type", self.kind)
+
+        self.network_url = QLineEdit()
+        self.network_url.setPlaceholderText(
+            "smb://server/share"
+        )
+
+        fields.addRow(
+            "Network address", self.network_url
+        )
+
+        self.auto_reconnect = QCheckBox(
+            "Automatically reconnect network storage"
+        )
+
+        fields.addRow("", self.auto_reconnect)
+
+        self.reconnect_timeout = QSpinBox()
+        self.reconnect_timeout.setRange(5, 300)
+        self.reconnect_timeout.setSuffix(" s")
+        self.reconnect_timeout.setValue(60)
+
+        fields.addRow(
+            "Connection timeout", self.reconnect_timeout
+        )
+
+        self.network_status = QLabel(
+            "Network connection not verified."
+        )
+
+        self.network_status.setWordWrap(True)
+
+        fields.addRow(
+            "Network status", self.network_status
+        )
+
+        network_actions = QHBoxLayout()
+
+        self.button(
+            network_actions,
+            "Test network connection",
+            self.test_network_connection,
+        )
+
+        fields.addRow(network_actions)
+
+        self.kind.currentTextChanged.connect(
+            self.update_network_controls
+        )
         self.paths = {}
         self.states = {}
         self.alts = {}
@@ -183,6 +235,22 @@ class StorageDialog(QDialog):
         profile = self.items[self.names.currentText()]
         self.name.setText(profile.name)
         self.kind.setCurrentText(profile.kind)
+
+        self.network_url.setText(profile.network_url)
+
+        self.auto_reconnect.setChecked(
+            profile.auto_reconnect
+        )
+
+        self.reconnect_timeout.setValue(
+            profile.reconnect_timeout
+        )
+
+        self.network_status.setText(
+            "Network connection not verified."
+        )
+
+        self.update_network_controls()
         for key, field in self.paths.items():
             field.setText(profile.root if key == "root" else profile.paths.get(key, ""))
             root = Path(profile.root) if profile.root else storage.default_root()
@@ -194,6 +262,69 @@ class StorageDialog(QDialog):
             field.setText("|".join(profile.alternatives.get(key, [])))
 
         self.check_availability()
+
+    def update_network_controls(self, *_):
+
+        enabled = self.kind.currentText() in (
+            "Network", "Hybrid"
+        )
+
+        self.network_url.setEnabled(enabled)
+        self.auto_reconnect.setEnabled(enabled)
+        self.reconnect_timeout.setEnabled(enabled)
+
+    def test_network_connection(self):
+
+        try:
+
+            original = self.items[
+                self.names.currentText()
+            ]
+
+            profile = replace(
+                original,
+                kind=self.kind.currentText(),
+                network_url=self.network_url.text().strip(),
+                auto_reconnect=self.auto_reconnect.isChecked(),
+                reconnect_timeout=self.reconnect_timeout.value(),
+            )
+
+            storage_network.validate_network_profile(profile)
+
+        except (ValueError, KeyError, TypeError) as error:
+
+            self.network_status.setText(str(error))
+            return
+
+        self.network_status.setText(
+            "Checking network storage..."
+        )
+
+        def connect(cancel, progress):
+
+            return storage_network.reconnect(
+                profile,
+                cancel=cancel,
+                force=True,
+            )
+
+        def display(result):
+
+            self.network_status.setText(
+                result.message
+            )
+
+            if result.connected:
+
+                self.status.setText(
+                    "Network storage connected and verified."
+                )
+
+            else:
+
+                self.status.setText(result.message)
+
+        self.start(connect, display)
 
     def check_availability(self):
         profile = self.items[self.names.currentText()]
@@ -240,6 +371,35 @@ class StorageDialog(QDialog):
                     for k, f in self.alts.items()
                 },
             )
+            profile.network_url = (
+                self.network_url.text().strip()
+            )
+
+            profile.auto_reconnect = (
+                self.auto_reconnect.isChecked()
+            )
+
+            profile.reconnect_timeout = (
+                self.reconnect_timeout.value()
+            )
+
+            if profile.kind not in ("Network", "Hybrid"):
+
+                profile.network_url = ""
+                profile.auto_reconnect = False
+
+            elif profile.network_url:
+
+                storage_network.validate_network_profile(
+                    profile
+                )
+
+            elif profile.auto_reconnect:
+
+                raise ValueError(
+                    "Configure a network address first."
+                )
+
             storage.save(profile)
             self.reload()
             self.status.setText("Profile saved and activated.")
