@@ -496,8 +496,8 @@ class SlyCaptureActions:
             new = True
         sources = []
         while True:
-            directory = self.choose_project_directory(
-                "Choose original project (read-only)", project=True
+            directory = self.choose_storage_directory(
+                "Choose original project (read-only)", "originals"
             )
             if not directory:
                 return

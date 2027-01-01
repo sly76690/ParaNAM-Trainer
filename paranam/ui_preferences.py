@@ -38,6 +38,9 @@ class UIPreferences:
 
     def projects_directory(self):
         """Projects have their own remembered root, independent of model/export pickers."""
+        from . import storage
+        if storage.config_file().exists():
+            return str(storage.active().path("projects"))
         previous = self.settings.value("sly_projects_directory", "")
         legacy_data = (Path.home() / "Documents" / "ParaNAM Trainer SLY").resolve()
         if (
@@ -61,9 +64,27 @@ class UIPreferences:
             self.remember_directory(directory, is_directory=True)
 
     def choose_project_directory(self, title, *, project=False):
-        path = QFileDialog.getExistingDirectory(self, title, self.projects_directory())
+        try:
+            path = QFileDialog.getExistingDirectory(self, title, self.projects_directory())
+        except OSError as error:
+            self.notify_error(error)
+            return ""
         self.remember_project_directory(path, project=project)
         return path
+
+    def choose_storage_directory(self, title, role):
+        from . import storage
+        if not storage.config_file().exists():
+            return self.choose_project_directory(title, project=True)
+        try:
+            root = storage.active().path(role)
+            selected = QFileDialog.getExistingDirectory(self, title, str(root))
+            if selected:
+                storage.guarded(selected, storage.active().mounts)
+            return selected
+        except OSError as error:
+            self.notify_error(error)
+            return ""
 
     def remember_directory(self, path, is_directory=False):
         if path:
@@ -89,9 +110,9 @@ class UIPreferences:
         default = Path(default)
         directory = self.dialog_directory(default.parent)
         if title.startswith("Export") and default.suffix.lower() in (".nam", ".pnam"):
-            from .sly_library import default_data_root
+            from .storage import active
 
-            directory = default_data_root() / "Exports" / default.suffix[1:].upper()
+            directory = active().path("exports") / default.suffix[1:].upper()
         path, selected = QFileDialog.getSaveFileName(
             self,
             title,

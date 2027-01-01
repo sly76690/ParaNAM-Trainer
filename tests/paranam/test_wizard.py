@@ -149,7 +149,7 @@ def test_loopback_stays_enabled_when_mono_device_is_discovered(window, monkeypat
 
 def test_eight_pages_and_back_navigation_keep_drafts(window, workspace):
     window._attach(workspace)
-    assert window.pages.count() == 9
+    assert window.pages.count() == 10
     # Editor is above Settings in the rail without changing Settings page 6.
     assert window.steps[6] is window.settings_button
     assert window.steps[7] is window.editor_button

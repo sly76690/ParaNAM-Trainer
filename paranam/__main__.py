@@ -73,6 +73,13 @@ def main():
                 try:
                     from .training_environment import prepare_worker_environment
 
+                    from . import storage
+                    if storage.config_file().exists():
+                        import tempfile
+                        scratch = storage.active().path("temporary")
+                        scratch.mkdir(parents=True, exist_ok=True)
+                        tempfile.tempdir = str(scratch)
+                        os.environ["TMPDIR"] = str(scratch)
                     prepare_worker_environment(job)
                     if "--gpu-runtime" in args:
                         from . import gpu_runtime
@@ -278,7 +285,7 @@ def main():
 
     # Match the icon embedded in the Win32 launcher; retain the bundled
     # PNG fallback for other platforms and unfrozen development launches.
-    window_icon_path = asset_path("TTSLogo.png")
+    window_icon_path = asset_path("SLYLogo.svg")
     if sys.platform == "win32":
         windows_icon = asset_path("paranam.ico")
         if windows_icon.is_file():
@@ -288,12 +295,12 @@ def main():
         window_icon = QIcon(str(asset_path("TTSLogo.png")))
     app.setWindowIcon(window_icon)
     pixmap = QPixmap(520, 230)
-    pixmap.fill(QColor("#1b1b1b"))
+    pixmap.fill(QColor("#101216"))
     splash = QSplashScreen(pixmap)
     splash.showMessage(
         f"{APP_NAME} {DISPLAY_VERSION}\nLoading the capture and training engines…",
         Qt.AlignmentFlag.AlignCenter,
-        QColor("#bf0000"),
+        QColor("#BBD972"),
     )
     splash.show()
     app.processEvents()
@@ -328,7 +335,17 @@ def main():
         window.setWindowIcon(window_icon)
         window.show()
         splash.finish(window)
-        result = app.exec()
+        from .storage_connection import install_storage_controller
+
+        storage_controller = install_storage_controller(app)
+
+        try:
+            result = app.exec()
+        finally:
+            storage_controller.shutdown()
+
+            if storage_controller.worker is not None:
+                storage_controller.worker.wait()
         if window._pending_update:
             from .update_install import launch_pending_update
 

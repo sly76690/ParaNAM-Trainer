@@ -123,8 +123,8 @@ def card(title):
     frame = QFrame()
     frame.setObjectName("card")
     layout = QVBoxLayout(frame)
-    layout.setContentsMargins(22, 20, 22, 20)
-    layout.setSpacing(14)
+    layout.setContentsMargins(16, 14, 16, 14)
+    layout.setSpacing(10)
     layout.addWidget(label(title, "section"))
     return frame, layout
 
@@ -160,14 +160,16 @@ class WizardWindow(
         super().__init__()
         self._value_wheel_guard = ValueWheelGuard(self)
         QApplication.instance().installEventFilter(self._value_wheel_guard)
-        load_font()
+        from .sly_theme import (
+            system_font,
+            application_stylesheet,
+        )
+
+        QApplication.instance().setFont(system_font())
+        self.setFont(system_font())
         from . import APP_NAME, DISPLAY_VERSION
         self.setWindowTitle(f"{APP_NAME} {DISPLAY_VERSION}")
-        self.setStyleSheet(
-            THEME.replace(
-                "CHECKMARK_URL", asset_path("checkmark.svg").as_posix()
-            ).replace("ASSET_ROOT", asset_path("checkmark.svg").parent.as_posix())
-        )
+        self.setStyleSheet(application_stylesheet())
         self.resize(1260, 840)
         self.setMinimumSize(1000, 700)
         self.settings = QSettings("DLC86", "ParaNAM Trainer")
@@ -253,22 +255,33 @@ class WizardWindow(
         root.setSpacing(0)
         sidebar = QFrame(central)
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(228)
+        from .sly_design import (
+            SIDEBAR_WIDTH,
+            sidebar_stylesheet,
+            configure_navigation,
+        )
+
+        sidebar.setFixedWidth(SIDEBAR_WIDTH)
+        sidebar.setStyleSheet(sidebar_stylesheet())
         rail = QVBoxLayout(sidebar)
-        rail.setContentsMargins(20, 30, 18, 24)
+        rail.setContentsMargins(12, 18, 12, 12)
         brand = QHBoxLayout()
         brand.setSpacing(10)
         self.shop_button = QToolButton()
         self.shop_button.setObjectName("brandLink")
-        self.shop_button.setIcon(QIcon(str(asset_path("TTSLogo.png"))))
+        self.shop_button.setIcon(
+            QIcon(str(asset_path("SLYLogo.svg")))
+        )
+        self.shop_button.setObjectName("slyLogo")
         self.shop_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.shop_button.setToolTip("Visit The Tone Scientist shop")
         self.shop_button.setAccessibleName("The Tone Scientist shop")
         self.shop_button.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl("https://shop.thetonescientist.com"))
         )
-        self.brand_title = label("PNAM\nTrainer", "brand")
-        self.version_label = label(f"VERSION {__version__}", "eyebrow")
+        self.brand_title = label("slytrainer", "brand")
+        self.brand_title.setObjectName("brand")
+        self.version_label = label(f"{__version__}", "eyebrow")
         self.version_label.setObjectName("version")
         self.brand_title.setParent(sidebar)
         self.version_label.setParent(sidebar)
@@ -290,17 +303,17 @@ class WizardWindow(
         brand_text.addLayout(version_row)
         self.brand_title.ensurePolished()
         self.version_label.ensurePolished()
-        logo_height = (
-            self.brand_title.sizeHint().height()
-            + self.version_label.sizeHint().height()
-            + 4
-        )
-        self.shop_button.setIconSize(QSize(logo_height, logo_height))
-        self.shop_button.setFixedSize(logo_height, logo_height)
+        self.shop_button.setIconSize(QSize(32, 32))
+        self.shop_button.setFixedSize(36, 36)
+
         brand.addWidget(self.shop_button)
         brand.addLayout(brand_text, 1)
         rail.addLayout(brand)
-        rail.addSpacing(38)
+        rail.addSpacing(10)
+
+        workspace_heading = label("WORKSPACE")
+        workspace_heading.setObjectName("slySection")
+        rail.addWidget(workspace_heading)
         self.steps = []
         for index, text in enumerate(
             (
@@ -319,6 +332,47 @@ class WizardWindow(
             step.setCheckable(True)
             rail.addWidget(step)
             self.steps.append(step)
+        self.profile_library_button = button(
+            "Profile Library",
+            self.open_sly_profile_library,
+        )
+
+        self.profile_library_button.setObjectName("step")
+
+        self.profile_library_button.setIcon(
+            navigation_icon(0)
+        )
+
+        self.profile_library_button.setIconSize(
+            QSize(18, 18)
+        )
+
+        self.profile_library_button.setFixedHeight(32)
+
+        self.profile_library_button.setToolTip(
+            "Centralized hardware profiles"
+        )
+
+        rail.insertWidget(
+            rail.indexOf(self.steps[0]) + 1,
+            self.profile_library_button,
+        )
+
+        self.capture_tracker_button = button(
+            " Capture Tracker", lambda: self.navigate(9)
+        )
+        self.capture_tracker_button.setObjectName("step")
+        self.capture_tracker_button.setCheckable(True)
+        rail.insertWidget(
+            rail.indexOf(self.steps[2]) + 1,
+            self.capture_tracker_button
+        )
+        rail.addSpacing(12)
+
+        tools_heading = label("TOOLS")
+        tools_heading.setObjectName("slySection")
+        rail.addWidget(tools_heading)
+
         self.virtual_reamp_button = button(" Virtual Reamp", lambda: self.navigate(8))
         self.virtual_reamp_button.setObjectName("step")
         self.virtual_reamp_button.setCheckable(True)
@@ -341,12 +395,65 @@ class WizardWindow(
         self.steps.append(self.settings_button)
         self.steps.append(self.editor_button)
         self.steps.append(self.virtual_reamp_button)
+        self.steps.append(self.capture_tracker_button)
+        # Page indices and navigation callbacks are unchanged.
+        configure_navigation(self.steps)
+
+        self.sidebar = sidebar
+        self.sidebar_layout = rail
+        self.sidebar_labels = [
+            self.brand_title,
+            self.version_label,
+            workspace_heading,
+            tools_heading,
+        ]
+
+        self.sidebar_toggle = QToolButton(sidebar)
+        self.sidebar_toggle.setObjectName("sidebarToggle")
+        self.sidebar_toggle.setText("‹")
+        self.sidebar_toggle.setFixedHeight(28)
+        self.sidebar_toggle.setToolTip("Collapse sidebar")
+        self.sidebar_toggle.clicked.connect(
+            self.toggle_sly_sidebar
+        )
+
+        rail.addWidget(self.sidebar_toggle)
+        self.sidebar_expanded = True
+
+        self.sidebar_titles = [
+            step.text() for step in self.steps
+        ]
+
+        for step, title in zip(
+            self.steps, self.sidebar_titles
+        ):
+            step.setToolTip(title)
+
+        self.capture_tracker_button.setText("Tracker")
+        self.capture_tracker_button.setToolTip("Capture Tracker")
+
+        self.sidebar_titles[9] = "Tracker"
+
+        self.steps[0].setText("Home")
+        self.steps[0].setToolTip("Home")
+        self.sidebar_titles[0] = "Home"
+
+        for step in self.steps:
+            step.setFixedHeight(32)
+
+        rail.addSpacing(8)
+
+        hub_footer = label("SLY ENGINEERING HUB")
+        hub_footer.setObjectName("slyFooter")
+        rail.addWidget(hub_footer)
+        self.sidebar_labels.append(hub_footer)
+
         root.addWidget(sidebar)
         right = QWidget()
         content = QVBoxLayout(right)
         # Keep the header/footer rules flush with their panels. The page body
         # supplies its own padding so no layout gap offsets either rule.
-        content.setContentsMargins(0, 24, 0, 22)
+        content.setContentsMargins(0, 12, 0, 12)
         content.setSpacing(0)
         self.project_label = label("No project open", "muted")
         self.project_label.setTextFormat(Qt.TextFormat.RichText)
@@ -363,7 +470,7 @@ class WizardWindow(
         self.header_divider = QFrame()
         self.header_divider.setObjectName("contentDivider")
         self.header_divider.setFixedHeight(1)
-        self.header_divider.setStyleSheet("border: none; background-color: #333333;")
+        self.header_divider.setStyleSheet("border: none; background-color: #30353D;")
         self.header_bar.addWidget(self.header_divider)
         content.addLayout(self.header_bar)
         self.build_recovery_notice(content)
@@ -381,12 +488,13 @@ class WizardWindow(
                 self._settings,
                 self._editor,
                 self._virtual_reamp,
+                self._capture_tracker,
             )
         ):
             page = QWidget()
             layout = QVBoxLayout(page)
             layout.setContentsMargins(0, 0, 10, 0)
-            layout.setSpacing(20)
+            layout.setSpacing(12)
             builder(layout)
             for field_type in (QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox):
                 for field in page.findChildren(field_type):
@@ -405,7 +513,7 @@ class WizardWindow(
             self.pages.addWidget(scroll)
             self.page_contents.append(page)
         self.page_body = QHBoxLayout()
-        self.page_body.setContentsMargins(30, 18, 30, 18)
+        self.page_body.setContentsMargins(22, 14, 22, 14)
         self.page_body.addWidget(self.pages)
         content.addLayout(self.page_body, 1)
         self.footer_bar = QVBoxLayout()
@@ -414,7 +522,7 @@ class WizardWindow(
         self.footer_divider = QFrame()
         self.footer_divider.setObjectName("contentDivider")
         self.footer_divider.setFixedHeight(1)
-        self.footer_divider.setStyleSheet("border: none; background-color: #333333;")
+        self.footer_divider.setStyleSheet("border: none; background-color: #30353D;")
         self.footer_bar.addWidget(self.footer_divider)
         footer = QHBoxLayout()
         footer.setContentsMargins(30, 0, 30, 0)
@@ -433,46 +541,228 @@ class WizardWindow(
         root.addWidget(right, 1)
         self.setCentralWidget(central)
 
+    def toggle_sly_sidebar(self):
+
+        self.sidebar_expanded = not self.sidebar_expanded
+        expanded = self.sidebar_expanded
+
+        self.sidebar.setFixedWidth(
+            190 if expanded else 54
+        )
+
+        self.sidebar_layout.setContentsMargins(
+            12 if expanded else 8,
+            14,
+            12 if expanded else 8,
+            10,
+        )
+
+        for widget in self.sidebar_labels:
+            widget.setVisible(expanded)
+
+        for step, title in zip(
+            self.steps, self.sidebar_titles
+        ):
+            step.setText(title if expanded else "")
+
+        self.sidebar_toggle.setText(
+            "‹" if expanded else "›"
+        )
+
+        self.sidebar_toggle.setToolTip(
+            "Collapse sidebar" if expanded
+            else "Expand sidebar"
+        )
+
+        self.sidebar.setProperty(
+            "collapsed", not expanded
+        )
+
+        self.sidebar.style().unpolish(self.sidebar)
+        self.sidebar.style().polish(self.sidebar)
+
+        for step in self.steps:
+            step.style().unpolish(step)
+            step.style().polish(step)
+
+
     def _welcome(self, layout):
-        layout.addWidget(label("YOUR RIG. YOUR SOUND.", "eyebrow"))
-        layout.addWidget(label("Make your next model.", "title"))
-        layout.addWidget(
-            label(
-                "Start a project, connect your interface, and follow the guided capture steps.",
-                "muted",
+
+        from .sly_welcome import WelcomeExperience
+
+        self.welcome_experience = WelcomeExperience()
+
+        self.welcome_experience.intention.connect(
+            self.start_sly_intention
+        )
+
+        layout.addWidget(self.welcome_experience)
+
+        from .sly_recent_projects import RecentProjects
+
+        heading = QHBoxLayout()
+
+        heading.addWidget(
+            label("Continue your work", "section"), 1
+        )
+
+        self.all_projects_button = button(
+            "View all projects  →",
+            self.toggle_project_library,
+        )
+
+        self.all_projects_button.setStyleSheet(
+            "background: transparent; border: none;"
+            "color: #BBD972; font-weight: 500;"
+        )
+
+        heading.addWidget(self.all_projects_button)
+
+        layout.addLayout(heading)
+
+        self.compact_recent = RecentProjects()
+
+        self.compact_recent.activated.connect(
+            lambda path: self.open_project(Path(path))
+        )
+
+        layout.addWidget(self.compact_recent)
+
+        projects, box = card("Project Library")
+
+        self.project_library_panel = projects
+
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(6)
+
+        self.open_button = button(
+            "Open project…",
+            self.open_project_dialog
+        )
+
+        self.new_button = button(
+            "New project",
+            self.new_project
+        )
+
+        toolbar.addWidget(self.open_button)
+        toolbar.addWidget(self.new_button)
+
+        toolbar.addWidget(
+            button(
+                "Import project",
+                lambda: self._sly_import(new=True),
             )
         )
-        projects, box = card("Your projects")
-        row = QHBoxLayout()
-        self.new_button = button("+ New project", self.new_project, True)
-        self.open_button = button("Open project…", self.open_project_dialog)
-        row.addWidget(self.new_button)
-        row.addWidget(self.open_button)
-        row.addWidget(button("Import Existing Project", lambda: self._sly_import(new=True)))
-        row.addStretch()
+
+        toolbar.addStretch()
+
         self.open_project_folder_button = button(
-            "Open project folder", self.open_selected_project_folder
+            "Show folder",
+            self.open_selected_project_folder,
         )
-        self.open_project_folder_button.setEnabled(False)
-        row.addWidget(self.open_project_folder_button)
-        self.rename_project_button = button("Rename", self.rename_selected_project)
-        self.duplicate_project_button = button("Duplicate", self.duplicate_selected_project)
-        for action in (self.rename_project_button, self.duplicate_project_button):
+
+        self.rename_project_button = button(
+            "Rename",
+            self.rename_selected_project,
+        )
+
+        self.duplicate_project_button = button(
+            "Duplicate",
+            self.duplicate_selected_project,
+        )
+
+        self.delete_project_button = button(
+            "Delete",
+            self.delete_selected_project,
+        )
+
+        self.delete_project_button.setObjectName("danger")
+
+        for action in (
+            self.open_project_folder_button,
+            self.rename_project_button,
+            self.duplicate_project_button,
+            self.delete_project_button,
+        ):
             action.setEnabled(False)
-            row.addWidget(action)
-        self.delete_project_button = button("Delete", self.delete_selected_project)
-        self.delete_project_button.setEnabled(False)
-        row.addWidget(self.delete_project_button)
-        box.addLayout(row)
+            toolbar.addWidget(action)
+
+        box.addLayout(toolbar)
+
         self.recent = QListWidget()
-        self.recent.setItemDelegate(RecentProjectDelegate(self.recent))
-        self.recent.setMinimumHeight(320)
-        self.recent.itemSelectionChanged.connect(self._update_project_actions)
-        self.recent.itemDoubleClicked.connect(
-            lambda item: self.open_project(Path(item.data(Qt.ItemDataRole.UserRole)))
+
+        self.recent.setItemDelegate(
+            RecentProjectDelegate(self.recent)
         )
-        box.addWidget(self.recent)
-        layout.addWidget(projects)
+
+        self.recent.setMinimumHeight(240)
+
+        self.recent.itemSelectionChanged.connect(
+            self._update_project_actions
+        )
+
+        self.recent.itemDoubleClicked.connect(
+            lambda item: self.open_project(
+                Path(item.data(Qt.ItemDataRole.UserRole))
+            )
+        )
+
+        box.addWidget(self.recent, 1)
+
+        layout.addWidget(projects, 1)
+
+        projects.hide()
+
+        layout.addStretch(1)
+
+
+    def open_sly_profile_library(self):
+
+        from .sly_profile_library import ProfileLibraryDialog
+
+        dialog = ProfileLibraryDialog(self)
+        dialog.exec()
+
+    def toggle_project_library(self):
+
+        panel = self.project_library_panel
+
+        opening = panel.isHidden()
+
+        panel.setVisible(opening)
+
+        self.compact_recent.setVisible(not opening)
+        self.welcome_experience.setVisible(not opening)
+
+        self.all_projects_button.setText(
+            "Back to home  →"
+            if opening
+            else "View all projects  →"
+        )
+
+    def start_sly_intention(self, intention):
+
+        if self.busy():
+            return
+
+        if intention in ("nam", "pnam"):
+
+            self.sly_creation_intention = intention
+
+            self.new_project()
+
+        elif intention == "enrich":
+
+            if self.workspace is None:
+                self.open_project_dialog()
+
+            if self.workspace is not None:
+                self.navigate(9)
+
+        elif intention == "combine":
+
+            self.navigate(8)
 
     def _update_project_actions(self):
         selected = self.recent.currentItem() is not None
@@ -623,6 +913,8 @@ class WizardWindow(
         layout.addWidget(
             label("Audio routing and calibration are shared by every project.", "muted")
         )
+        from .storage_ui import StorageDialog
+        layout.addWidget(button("Storage & Relocation Manager…", lambda: StorageDialog(self).exec()))
         self.audio_card, box = card("Connect your audio interface")
         form = QFormLayout()
         self.device = QComboBox()
@@ -1178,17 +1470,47 @@ class WizardWindow(
         self.rig_ready.toggled.connect(self.update_enabled)
         self.rig_ready.toggled.connect(self._update_capture_blink)
 
+    def _capture_tracker(self, layout):
+        from .capture_tracker_ui import CaptureTrackerPage
+        self.capture_tracker_page = CaptureTrackerPage(self)
+        layout.addWidget(self.capture_tracker_page)
+
     def _virtual_reamp(self, layout):
         from .virtual_reamp_ui import VirtualReampPage
         self.virtual_page = VirtualReampPage(self)
         layout.addWidget(self.virtual_page)
+
+    def release_application_filters(self):
+        """Release Python event filters before Qt shutdown."""
+        app = QApplication.instance()
+
+        if app is None:
+            return
+
+        wheel_guard = getattr(self, "_value_wheel_guard", None)
+
+        if wheel_guard is not None:
+            app.removeEventFilter(wheel_guard)
+
+        feedback = getattr(self, "_calculation_feedback", None)
+
+        if feedback is not None:
+            feedback.reveal.stop()
+            feedback.dismiss.stop()
+            feedback.overlay.timer.stop()
+            app.removeEventFilter(feedback.guard)
+            feedback.overlay.hide()
 
     def closeEvent(self, event):
         if getattr(self, "virtual_page", None) and self.virtual_page.running():
             self.virtual_page.cancel()
             event.ignore()
             return
+
         super().closeEvent(event)
+
+        if event.isAccepted():
+            self.release_application_filters()
 
     def _training(self, layout):
         layout.addWidget(label("TURN CAPTURES INTO AN INSTRUMENT", "eyebrow"))
@@ -1936,7 +2258,11 @@ class WizardWindow(
             self._stop_settings_audio()
         if index != 2 and self.session and self.worker is None:
             self.close_audio()
+        if index == 9 and self.pages.currentIndex() != 9:
+            self._tracker_return_page = self.pages.currentIndex()
         self.pages.setCurrentIndex(index)
+        if index == 9:
+            self.capture_tracker_page.refresh()
         if index == 4 and not self._queue_columns_autosized:
             # Queue is populated even when its polling timer has not fired yet.
             # Fit contents once on first opening; keep columns interactive from
@@ -1966,6 +2292,9 @@ class WizardWindow(
         self.update_enabled()
 
     def back(self):
+        if self.pages.currentIndex() == 9:
+            self.navigate(getattr(self, "_tracker_return_page", 0))
+            return
         if self.pages.currentIndex() == 8:
             self.navigate(getattr(self, "_virtual_return_page", 0))
             return
@@ -1991,6 +2320,7 @@ class WizardWindow(
 
     def _refresh_recent(self):
         self.recent.clear()
+        compact_projects = []
         paths = self.settings.value("recent", [])
         if isinstance(paths, str):
             paths = [paths]
@@ -2009,6 +2339,15 @@ class WizardWindow(
             item = QListWidgetItem(f"{metadata.get('name') or path.name}\n{path}")
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             self.recent.addItem(item)
+
+            if len(compact_projects) < 3:
+                compact_projects.append(
+                    (path, metadata or {})
+                )
+
+        self.compact_recent.set_projects(
+            compact_projects
+        )
 
     def new_project(self):
         if self.busy():

@@ -342,7 +342,24 @@ def test_native_wizard_keeps_pages_esr_and_queue_and_adds_manager(window, native
     from PySide6.QtWidgets import QPushButton
 
     window._attach(native)
-    assert window.pages.count() == 9
+    from paranam.capture_tracker_ui import CaptureTrackerPage
+
+    assert window.pages.count() == 10
+
+    from PySide6.QtWidgets import QScrollArea
+
+    tracker_container = window.pages.widget(9)
+
+    assert isinstance(tracker_container, QScrollArea)
+
+    trackers = tracker_container.findChildren(
+        CaptureTrackerPage
+    )
+
+    assert len(trackers) == 1, (
+        "Expected exactly one CaptureTrackerPage "
+        "inside the tenth wizard page"
+    )
     assert window.queue_controller is not None
     labels = {b.text() for b in window.sly_toolbar.findChildren(QPushButton)}
     assert {

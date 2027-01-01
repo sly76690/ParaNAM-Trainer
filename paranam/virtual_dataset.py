@@ -300,7 +300,7 @@ class DerivedJob:
             destination=str(self.root),
         )
 
-    def create_project(self, library_root=None):
+    def create_project(self, library_root=None, *, register=False):
         with self.lock():
             self.verify_sources()
             self._completed()
@@ -310,7 +310,7 @@ class DerivedJob:
                     for name, value in self.state["project_files"].items()
                 ):
                     raise ValueError("Derived project was edited; refusing overwrite")
-                if library_root is not None:
+                if register or library_root is not None:
                     CaptureLibrary(library_root).register_project(self.root)
                 return self.root
             if self.state["status"] != "rendered":
@@ -426,6 +426,6 @@ class DerivedJob:
                 for name in ("capture_project.json", "paranam.json", "data.json")
             }
             self.save()
-            if library_root is not None:
+            if register or library_root is not None:
                 CaptureLibrary(library_root).register_project(self.root)
         return self.root

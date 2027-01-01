@@ -117,58 +117,152 @@ class CaptureTable(QTableWidget):
 
 
 class RecentProjectDelegate(QStyledItemDelegate):
+    """SLY project list with explicit text baselines."""
+
     @staticmethod
     def fonts():
-        title = QFont("Inter")
-        title.setPixelSize(16)
-        title.setWeight(QFont.Weight.Bold)
-        path = QFont("Inter")
-        path.setPixelSize(12)
+
+        from .sly_theme import system_font
+
+        title = system_font()
+        title.setPixelSize(13)
+        title.setWeight(QFont.Weight.Medium)
+
+        path = system_font()
+        path.setPixelSize(11)
         path.setWeight(QFont.Weight.Normal)
+
         return title, path
 
     def sizeHint(self, option, index):
+
         title, path = self.fonts()
+
         return QSize(
-            200, QFontMetrics(title).height() + QFontMetrics(path).height() + 30
+            200,
+            max(
+                52,
+                QFontMetrics(title).height()
+                + QFontMetrics(path).height()
+                + 18,
+            ),
         )
 
     def paint(self, painter, option, index):
-        title, _, path = str(index.data() or "").partition("\n")
+
+        from .sly_design import navigation_icon
+
+        title, _, path = str(
+            index.data() or ""
+        ).partition("\n")
+
+        selected = bool(
+            option.state & QStyle.StateFlag.State_Selected
+        )
+
+        hovered = bool(
+            option.state & QStyle.StateFlag.State_MouseOver
+        )
+
         painter.save()
-        # Avoid QStyleSheetStyle applying its item padding/font/clip a second time.
-        painter.fillRect(
-            option.rect,
-            QColor(
-                "#3f3f3f"
-                if option.state & QStyle.StateFlag.State_Selected
-                else "#171717"
-            ),
-        )
-        painter.setPen(QColor("#2d2d2d"))
-        painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
-        title_font, path_font = self.fonts()
-        bounds = option.rect.adjusted(16, 12, -16, -12)
-        title_height = QFontMetrics(title_font).height()
-        painter.setFont(title_font)
-        painter.setPen(QColor("#f0f0f0"))
-        painter.drawText(
-            bounds.adjusted(0, 0, 0, -(bounds.height() - title_height)),
-            Qt.AlignmentFlag.AlignVCenter,
-            painter.fontMetrics().elidedText(
-                title, Qt.TextElideMode.ElideRight, bounds.width()
-            ),
-        )
-        painter.setFont(path_font)
-        painter.setPen(QColor("#a0a0a0"))
-        painter.drawText(
-            bounds.adjusted(0, title_height + 6, 0, 0),
-            Qt.AlignmentFlag.AlignVCenter,
-            painter.fontMetrics().elidedText(
-                path, Qt.TextElideMode.ElideMiddle, bounds.width()
-            ),
-        )
-        painter.restore()
+
+        try:
+
+            painter.setClipRect(option.rect)
+
+            painter.setRenderHint(
+                QPainter.RenderHint.Antialiasing
+            )
+
+            painter.fillRect(
+                option.rect, QColor("#1C2026")
+            )
+
+            if selected or hovered:
+
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(
+                    "#293329" if selected else "#252B32"
+                ))
+
+                painter.drawRoundedRect(
+                    QRectF(option.rect.adjusted(3, 2, -3, -2)),
+                    6, 6,
+                )
+
+            icon = navigation_icon(0)
+
+            from PySide6.QtCore import QRect
+
+            icon_rect = QRect(
+                option.rect.x() + 14,
+                option.rect.y()
+                + (option.rect.height() - 18) // 2,
+                18, 18,
+            )
+
+            icon.paint(
+                painter,
+                icon_rect,
+                Qt.AlignmentFlag.AlignCenter,
+                QIcon.Mode.Normal,
+                QIcon.State.On if selected
+                else QIcon.State.Off,
+            )
+
+            title_font, path_font = self.fonts()
+
+            tm = QFontMetrics(title_font)
+            pm = QFontMetrics(path_font)
+
+            gap = 3
+
+            total = tm.height() + gap + pm.height()
+
+            x = option.rect.x() + 46
+
+            top = (
+                option.rect.y()
+                + (option.rect.height() - total) // 2
+            )
+
+            width = max(
+                0, option.rect.width() - 60
+            )
+
+            painter.setFont(title_font)
+
+            painter.setPen(QColor(
+                "#BBD972" if selected else "#F0F2F5"
+            ))
+
+            painter.drawText(
+                QPointF(x, top + tm.ascent()),
+                tm.elidedText(
+                    title,
+                    Qt.TextElideMode.ElideRight,
+                    width,
+                ),
+            )
+
+            painter.setFont(path_font)
+            painter.setPen(QColor("#939BA7"))
+
+            painter.drawText(
+                QPointF(
+                    x,
+                    top + tm.height()
+                    + gap + pm.ascent(),
+                ),
+                pm.elidedText(
+                    path,
+                    Qt.TextElideMode.ElideMiddle,
+                    width,
+                ),
+            )
+
+        finally:
+            painter.restore()
 
 
 def navigation_icon(kind):

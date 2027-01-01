@@ -1240,6 +1240,18 @@ class CaptureSession:
         # Resolved before anything is played: a project whose recorded timebase cannot be
         # honoured is refused now rather than after the user has sat through a capture.
         from .output_gain import volume_control
+        from paranam.rig_context_binding import (
+            active_reference,
+            bind_physical_capture,
+        )
+
+        try:
+            rig_reference = active_reference(self.project)
+        except (OSError, ValueError, KeyError) as error:
+            raise CaptureSessionError(
+                f"Invalid active rig context: {error}"
+            ) from error
+
 
         volume = volume_control(self.project)
         if (
@@ -1369,6 +1381,8 @@ class CaptureSession:
                 backup.parent.mkdir(parents=True, exist_ok=True)
                 target.rename(backup)
             entry.status = "pending"
+            entry.user_metadata.pop("sly_rig_context", None)
+            entry.user_metadata.pop("virtual_reamp", None)
             entry.delay = None
             entry.captured_at = None
             entry.stream_config = None
@@ -1425,6 +1439,8 @@ class CaptureSession:
         )
         # Unmark only after a successful capture; a failed attempt retains
         # its Mute/Unstable warning and never enters the dataset.
+        bind_physical_capture(entry, rig_reference)
+
         self.project.clear_capture_classification(entry)
         _save_project(self.project, self.project_dir)
         _update_data_json(self.project, self.project_dir)

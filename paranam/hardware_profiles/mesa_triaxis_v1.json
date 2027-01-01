@@ -1,0 +1,300 @@
+{
+  "schema_version": 1,
+  "profile_id": "mesa-boogie-triaxis-v1",
+  "revision": 1,
+  "manufacturer": "Mesa Boogie",
+  "model": "TriAxis",
+  "firmware": "V1",
+  "verification": "provisional",
+  "sources": [
+    {
+      "type": "manufacturer_manual",
+      "url": "https://mesa-boogie.imgix.net/media/User%20Manuals/TriAxis_091007.pdf",
+      "section": "Rules of Value",
+      "applicability": "general_reference"
+    },
+    {
+      "type": "historical_manual",
+      "url": "https://www.creepingfog.com/sean/triaxis/manuals/Triaxis-1992.pdf",
+      "applicability": "V1"
+    }
+  ],
+  "parameters": {
+    "Gain": {
+      "physical_values": [
+        0,
+        1,
+        2,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        9,
+        10
+      ],
+      "excluded_values": [
+        6.5,
+        7.5
+      ],
+      "confirmed_values": [
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "verification": "partial",
+      "acquisition_min": 0,
+      "acquisition_max": 10,
+      "reference_value": 8,
+      "model_interpolation": "continuous"
+    },
+    "Treble": {
+      "physical_values": [
+        0,
+        1,
+        2,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        9,
+        10
+      ],
+      "excluded_values": [],
+      "confirmed_values": [
+        4.5
+      ],
+      "verification": "partial",
+      "acquisition_min": 0,
+      "acquisition_max": 10,
+      "reference_value": 4.5,
+      "model_interpolation": "continuous"
+    },
+    "Middle": {
+      "physical_values": [
+        0,
+        1,
+        2,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        9,
+        10
+      ],
+      "excluded_values": [],
+      "confirmed_values": [
+        4
+      ],
+      "verification": "partial",
+      "acquisition_min": 0,
+      "acquisition_max": 10,
+      "reference_value": 4,
+      "model_interpolation": "continuous"
+    },
+    "Bass": {
+      "physical_values": [
+        0,
+        1,
+        2,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        9,
+        10
+      ],
+      "excluded_values": [],
+      "confirmed_values": [
+        0,
+        1,
+        2,
+        3,
+        5.5
+      ],
+      "verification": "partial",
+      "acquisition_min": 0,
+      "acquisition_max": 5.5,
+      "reference_value": 5.5,
+      "model_interpolation": "continuous"
+    },
+    "Lead 1 Drive": {
+      "physical_values": [
+        0,
+        1,
+        2,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        9,
+        10
+      ],
+      "excluded_values": [],
+      "confirmed_values": [
+        0
+      ],
+      "verification": "partial",
+      "acquisition_min": 0,
+      "acquisition_max": 10,
+      "reference_value": 0,
+      "model_interpolation": "continuous"
+    },
+    "Lead 2 Drive": {
+      "physical_values": [
+        0,
+        1,
+        2,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        9,
+        10
+      ],
+      "excluded_values": [],
+      "confirmed_values": [
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "verification": "partial",
+      "acquisition_min": 0,
+      "acquisition_max": 10,
+      "reference_value": 8,
+      "model_interpolation": "continuous"
+    },
+    "Master": {
+      "physical_values": [
+        0,
+        1,
+        2,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        9,
+        10
+      ],
+      "excluded_values": [],
+      "confirmed_values": [
+        4
+      ],
+      "verification": "partial",
+      "acquisition_min": 0,
+      "acquisition_max": 10,
+      "reference_value": 4,
+      "model_interpolation": "continuous"
+    },
+    "Presence": {
+      "physical_values": [
+        0,
+        1,
+        2,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        9,
+        10
+      ],
+      "excluded_values": [],
+      "confirmed_values": [
+        0
+      ],
+      "verification": "partial",
+      "acquisition_min": 0,
+      "acquisition_max": 10,
+      "reference_value": 0,
+      "model_interpolation": "continuous"
+    },
+    "Dynamic Voice": {
+      "physical_values": [
+        0,
+        1,
+        2,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6,
+        6.5,
+        7,
+        7.5,
+        8,
+        9,
+        10
+      ],
+      "excluded_values": [],
+      "confirmed_values": [
+        3
+      ],
+      "verification": "partial",
+      "acquisition_min": 0,
+      "acquisition_max": 10,
+      "reference_value": 3,
+      "model_interpolation": "continuous"
+    }
+  }
+}
